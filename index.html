@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ma Musique</title>
+<meta name="theme-color" content="#0e0e10" id="tcolor">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Ma Musique">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script>
+/* applique le thème enregistré avant le premier affichage (pas de flash) */
+try{var t=localStorage.getItem('theme');if(!t)t=matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='dark'}
+</script>
+<link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="style.css">
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<div id="bgfx"></div>
+<div id="app">
+  <header id="top">
+    <button id="back" class="tbtn" hidden aria-label="Retour"><span data-ic="back"></span>Retour</button>
+    <h1 id="title">Morceaux</h1>
+    <button id="addBtn" class="tbtn" aria-label="Ajouter de la musique"><span data-ic="plus"></span>Ajouter</button>
+  </header>
+  <div id="searchbar"><input id="search" type="search" placeholder="Rechercher un titre, un artiste, un album…" autocomplete="off" aria-label="Rechercher"></div>
+  <main id="main"></main>
+
+  <div id="mini" hidden>
+    <div id="mprog"><i></i></div>
+    <div id="mcover" class="cv"></div>
+    <div class="meta"><div id="mt" class="t"></div><div id="ma" class="s"></div></div>
+    <button id="mprev" class="ib" data-ic="prev" data-cls="f" aria-label="Précédent"></button>
+    <button id="mpp" class="ib" data-ic="play" data-cls="f" aria-label="Lecture / pause"></button>
+    <button id="mnext" class="ib" data-ic="next" data-cls="f" aria-label="Suivant"></button>
+  </div>
+
+  <nav id="tabs" aria-label="Navigation principale">
+    <div class="brand"><i><span data-ic="note"></span></i>Ma Musique</div>
+    <button data-tab="songs" class="on"><span data-ic="note"></span>Morceaux</button>
+    <button data-tab="artists"><span data-ic="mic"></span>Artistes</button>
+    <button data-tab="albums"><span data-ic="disc"></span>Albums</button>
+    <button data-tab="mixes"><span data-ic="spark"></span>Mixes</button>
+    <button data-tab="settings" class="settings"><span data-ic="gear"></span>Réglages</button>
+  </nav>
+</div>
+
+<section id="full" hidden aria-label="Lecteur">
+  <div id="fullbg"></div>
+  <div class="fbar">
+    <button id="closeFull" class="ib" data-ic="down" aria-label="Fermer le lecteur"></button>
+    <span>Lecture en cours</span>
+    <button id="lyrBtn" class="pill alt small">Paroles</button>
+  </div>
+  <div id="coverBox"><div id="fcover" class="cv huge"></div></div>
+  <div id="lyrics" hidden></div>
+  <div class="finfo">
+    <div class="meta"><div id="ft" class="t"></div><div id="fa" class="s"></div></div>
+    <button id="favBtn" class="ib" data-ic="heart" aria-label="Favori"></button>
+  </div>
+  <div class="seek"><span id="cur">0:00</span><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position"><span id="rem">0:00</span></div>
+  <div class="ctrl">
+    <button id="shuf" class="ib" data-ic="shuffle" aria-label="Aléatoire"></button>
+    <button id="prev" class="ib big" data-ic="prev" data-cls="f" aria-label="Précédent"></button>
+    <button id="pp" class="ib huge" data-ic="play" data-cls="f" aria-label="Lecture / pause"></button>
+    <button id="next" class="ib big" data-ic="next" data-cls="f" aria-label="Suivant"></button>
+    <button id="rep" class="ib" data-ic="repeat" aria-label="Répéter"></button>
+  </div>
+  <div class="vol"><input type="range" id="vol" min="0" max="100" value="100" aria-label="Volume"></div>
+</section>
+
+<div id="sheet" hidden><div class="panel" id="sheetPanel"></div></div>
+<input type="file" id="file" multiple accept="audio/*,.mp3,.m4a,.aac,.flac,.wav,.ogg,.opus" hidden>
+<input type="file" id="folder" webkitdirectory multiple hidden>
+<audio id="audio" preload="auto" playsinline></audio>
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
