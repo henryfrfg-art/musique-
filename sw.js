@@ -1,5 +1,5 @@
 // Service worker : l'appli s'ouvre même sans connexion.
-const CACHE = 'ma-musique-v7';
+const CACHE = 'ma-musique-v8';
 const SHELL = ['./', 'index.html', 'themes.css', 'style.css', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

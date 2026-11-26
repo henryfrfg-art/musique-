@@ -385,7 +385,12 @@ function settingsHTML() {
     <div class="kv"><span>Artistes · Albums</span><span>${nArt} · ${nAlb}</span></div>
     <div class="kv"><span>Durée totale</span><span>${h ? h + ' h ' : ''}${m} min</span></div>
     <div class="kv"><span>Stockage utilisé</span><span id="storage">…</span></div>
-    <div class="set-actions"><button class="pill" data-act="add">${ic('plus')}Ajouter des fichiers</button>${IS_IOS ? '' : '<button class="pill alt" data-act="addfolder">Ajouter un dossier</button>'}</div></div></section>
+    <div class="set-actions"><button class="pill" data-act="add">${ic('plus')}Ajouter des fichiers</button>${IS_IOS ? '' : '<button class="pill alt" data-act="addfolder">Ajouter un dossier</button>'}${cfg.url ? '<button class="pill alt" data-act="free-local">Libérer l\'espace sur cet appareil</button>' : ''}</div></div></section>
+  <section class="set"><h3>Rangement</h3><div class="set-card">
+    <div class="kv"><span>Albums « inconnus »</span><span>${lib.filter(t => t.album === 'Album inconnu').length}</span></div>
+    <div class="kv"><span>Morceaux sans n° de piste</span><span>${lib.filter(t => !t.no).length}</span></div>
+    <div class="set-actions"><button class="pill" data-act="fix-online">${S.fixing ? 'Arrêter la recherche' : 'Retrouver les albums en ligne'}</button><button class="pill alt" data-act="regroup">Regrouper les artistes</button></div></div>
+    <p class="hint" style="margin-top:10px">« Retrouver les albums » complète album, n° de piste, année et pochette à partir du titre et de l'artiste. Pour corriger un seul morceau : ⋯ → Modifier les infos.</p></section>
   <section class="set"><h3>Pochettes et paroles</h3><div class="set-card">
     <div class="kv"><span>Morceaux avec pochette</span><span>${nCov} / ${lib.length}</span></div>
     <div class="set-actions"><button class="pill alt" data-act="recovers">Chercher les pochettes manquantes</button><button class="pill alt" data-act="relyrics">Rechercher les paroles introuvables</button></div></div></section>
@@ -499,12 +504,16 @@ function openSheet(t) {
   <button data-s="next">Lire ensuite</button><button data-s="queue">Ajouter à la file d'attente</button>
   <button data-s="fav">${t.fav ? 'Retirer des favoris' : 'Ajouter aux favoris'}</button>
   <button data-s="skip">${t.skip ? 'Réactiver ce morceau' : 'Désactiver (sauter à la lecture)'}</button>
+  <button data-s="edit">Modifier les infos (titre, artiste, album…)</button>
   <button data-s="artist">Voir l'artiste</button><button data-s="album">Voir l'album</button>
   <button class="danger" data-s="del">Supprimer de la bibliothèque</button>`;
   p.dataset.id = t.id; $('#sheet').hidden = false;
 }
 async function sheetAction(a) {
-  const t = S.tracks.get($('#sheetPanel').dataset.id); $('#sheet').hidden = true; if (!t) return;
+  const t = S.tracks.get($('#sheetPanel').dataset.id);
+  if (a === 'edit') { if (t) openEdit(t); return; }
+  if (a === 'edit-save') return saveEdit();
+  $('#sheet').hidden = true; if (!t) return;
   if (a === 'next' || a === 'queue') {
     if (!S.queue.length) return playList([t.id]);
     S.queue = S.queue.filter((x, i) => x !== t.id || i === S.qi); const at = a === 'next' ? S.qi + 1 : S.queue.length;
@@ -530,6 +539,103 @@ async function deleteTracks(ids, cloudToo = true) {
   if (set.has(playing)) { audio.pause(); audio.removeAttribute('src'); S.queue = []; S.orig = []; S.qi = -1; $('#mini').hidden = true; closeFull(); updateCtrl(); }
   else { S.queue = S.queue.filter(x => !set.has(x)); S.orig = S.orig.filter(x => !set.has(x)); S.qi = playing ? S.queue.indexOf(playing) : -1; }
   if (inCloud.length) { inCloud.forEach(id => { cloudFetch('/a/' + id, { method: 'DELETE' }).catch(() => { }); cloudFetch('/c/' + id, { method: 'DELETE' }).catch(() => { }); }); cloudDirty(); }
+}
+
+
+/* ---------- édition des infos + rangement de la bibliothèque ---------- */
+function openEdit(t) {
+  const p = $('#sheetPanel'), n = all().filter(x => albumKey(x) === albumKey(t)).length;
+  const F = [['title', 'Titre', t.title], ['artist', 'Artiste', t.artist], ['aa', "Artiste de l'album", t.aa], ['album', 'Album', t.album], ['no', 'N° de piste', t.no || ''], ['disc', 'Disque', t.disc || ''], ['year', 'Année', t.year || '']];
+  p.innerHTML = `<div class="hd"><div class="t">Modifier les infos</div></div><div class="editf">
+    ${F.map(([k, l, v]) => `<div class="field"><label>${l}</label><input data-k="${k}" value="${esc(String(v))}" autocomplete="off" ${['no', 'disc', 'year'].includes(k) ? 'inputmode="numeric"' : ''}></div>`).join('')}
+    ${n > 1 ? `<label class="editall"><input type="checkbox" id="editAll"> Appliquer l'artiste de l'album et l'album aux ${n} morceaux de cet album</label>` : ''}
+  </div><button class="ok" data-s="edit-save">Enregistrer</button><button data-s="edit-cancel">Annuler</button>`;
+  p.dataset.id = t.id; $('#sheet').hidden = false;
+}
+async function saveEdit() {
+  const p = $('#sheetPanel'), t = S.tracks.get(p.dataset.id); if (!t) return;
+  const v = {}; $$('#sheetPanel input[data-k]').forEach(i => v[i.dataset.k] = i.value.trim());
+  const oldAlb = albumKey(t), oldAa = t.aa, group = $('#editAll')?.checked;
+  const targets = group ? all().filter(x => albumKey(x) === oldAlb) : [t], now = Date.now();
+  for (const x of targets) { x.aa = v.aa || x.aa; x.album = v.album || x.album; x.u = now; }
+  Object.assign(t, { title: v.title || t.title, artist: v.artist || t.artist, no: parseInt(v.no) || 0, disc: parseInt(v.disc) || 0, year: v.year });
+  await idbPutMany('tracks', targets);
+  $('#sheet').hidden = true; cloudDirty();
+  const vw = S.view;
+  if (vw.t === 'album' && vw.key === oldAlb) vw.key = albumKey(t);
+  else if (vw.t === 'artist' && vw.key === oldAa && t.aa !== oldAa) S.view = { t: 'songs' };
+  render(); toast('Enregistré');
+}
+
+const mainArtist = s => String(s || '').split(/\s*(?:,|;|\/|&|\bfeat\.?\b|\bft\.?\b|\bavec\b|\bwith\b|\bx\b)\s*/i)[0].trim();
+function regroupPlan() {
+  const lib = all(), freq = new Map(), pick = new Map();
+  for (const t of lib) { const m = mainArtist(t.aa) || t.aa, k = norm(m); if (!freq.has(k)) freq.set(k, new Map()); const f = freq.get(k); f.set(m, (f.get(m) || 0) + 1); }
+  for (const [k, f] of freq) pick.set(k, [...f.entries()].sort((a, b) => b[1] - a[1])[0][0]);
+  const changes = []; for (const t of lib) { const m = pick.get(norm(mainArtist(t.aa) || t.aa)); if (m && m !== t.aa && t.aa !== 'Artiste inconnu') changes.push([t, m]); }
+  const map = new Map(changes.map(c => [c[0], c[1]]));
+  return { changes, before: new Set(lib.map(t => t.aa)).size, after: new Set(lib.map(t => map.get(t) || t.aa)).size };
+}
+async function regroupArtists() {
+  const pl = regroupPlan();
+  if (!pl.changes.length) return toast('Rien à regrouper');
+  if (!await askConfirm('Regrouper les artistes ?', `${pl.before} artistes deviendront ${pl.after} : « Laylow feat. X » et « laylow » rejoignent « Laylow ». Le nom complet reste affiché sur chaque morceau.`, 'Regrouper', 'ok')) return;
+  const now = Date.now(); for (const [t, m] of pl.changes) { t.aa = m; t.u = now; }
+  await idbPutMany('tracks', pl.changes.map(c => c[0])); cloudDirty(); render(); toast(`${pl.changes.length} morceaux rangés · ${pl.after} artistes`);
+}
+
+async function itunesTrack(t) {
+  try {
+    const known = t.aa !== 'Artiste inconnu', term = encodeURIComponent((known ? mainArtist(t.aa) + ' ' : '') + t.title);
+    const r = await fetch(`https://itunes.apple.com/search?term=${term}&entity=song&limit=6&country=fr`);
+    if (!r.ok) return undefined;
+    const clean = s => norm(s).replace(/\(.*?\)|\[.*?\]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(), ti = clean(t.title);
+    for (const x of (await r.json()).results || []) {
+      const tn = clean(x.trackName); if (!tn || !(tn === ti || tn.includes(ti) || ti.includes(tn))) continue;
+      const a = norm(x.artistName), b = norm(mainArtist(t.aa));
+      const okArtist = known && (a.includes(b) || b.includes(a)), okDur = t.dur && x.trackTimeMillis && Math.abs(x.trackTimeMillis / 1000 - t.dur) < 6;
+      if (okArtist || okDur) return { album: x.collectionName, no: x.trackNumber || 0, disc: x.discNumber || 0, year: String(x.releaseDate || '').slice(0, 4), artist: x.artistName, art: x.artworkUrl100 };
+    }
+    return null;
+  } catch { return undefined; }
+}
+async function fixOnline() {
+  if (S.fixing) { S.fixing = false; return toast('Arrêt demandé…'); }
+  if (!navigator.onLine) return toast('Pas de connexion internet', 3000, 'err');
+  const todo = all().filter(t => !t.mt && (t.album === 'Album inconnu' || !t.no));
+  if (!todo.length) return toast('Tout a déjà été vérifié');
+  if (!await askConfirm('Retrouver les albums en ligne ?', `${todo.length} morceaux à vérifier, environ 1 toutes les 3 secondes (≈ ${Math.ceil(todo.length * 3.2 / 60)} min). Garde la page ouverte ; tu peux arrêter et reprendre quand tu veux.`, 'Lancer', 'ok')) return;
+  S.fixing = true; let ok = 0, n = 0, lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch { }
+  rerender();
+  try {
+    for (const t of todo) {
+      if (!S.fixing) break;
+      const r = await itunesTrack(t); if (r === undefined) { toast('Le service de recherche est occupé : reprends dans quelques minutes', 4500, 'err'); break; }
+      t.mt = 1;
+      if (r) {
+        Object.assign(t, { album: r.album || t.album, no: r.no || t.no, disc: r.disc || t.disc, year: r.year || t.year, u: Date.now() });
+        if (t.aa === 'Artiste inconnu') { t.aa = r.artist; if (t.artist === 'Artiste inconnu') t.artist = r.artist; }
+        if (!t.cover && r.art) { try { const ir = await fetch(r.art.replace('100x100bb', '600x600bb')); if (ir.ok) { await idbPut('blobs', await ir.blob(), 'c:' + t.id); t.cover = true; t.cu = false; } } catch { } }
+        ok++;
+      }
+      await idbPut('tracks', t);
+      if (++n % 10 === 0) { toast(`Albums : ${n}/${todo.length} vérifiés, ${ok} retrouvés`, 6000); rerender(); }
+      if (n % 50 === 0) cloudDirty();
+      await new Promise(r => setTimeout(r, COVER_GAP));
+    }
+  } finally { S.fixing = false; try { await lock?.release(); } catch { } cloudDirty(); render(); toast(`${ok} morceaux complétés sur ${n} vérifiés`, 4500); }
+}
+
+async function freeLocal() {
+  if (!cloudBase()) return toast("Connecte d'abord le cloud", 3000, 'err');
+  toast('Vérification du cloud…', 60000);
+  let ids; try { ids = await cloudList('a/'); } catch (e) { return toast(cloudErrMsg(e), 5000, 'err'); }
+  const list = []; for (const t of all()) if (!t.remote && ids.has(t.id) && await idbGet('blobs', 'a:' + t.id)) list.push(t);
+  if (!list.length) return toast('Rien à libérer : aucune copie locale en double');
+  const mo = Math.round(list.reduce((a, t) => a + (t.size || 0), 0) / 1048576);
+  if (!await askConfirm('Libérer la place ?', `${list.length} morceaux (≈ ${mo} Mo) sont déjà dans ton cloud. Leur copie sur cet appareil sera supprimée ; ils se liront en streaming. Tes fichiers d'origine ne sont pas touchés.`, 'Libérer', 'ok')) return;
+  for (const t of list) { await idbDel('blobs', 'a:' + t.id); t.up = true; t.free = 1; await idbPut('tracks', t); }
+  render(); toast(`${list.length} copies locales supprimées`);
 }
 
 /* ---------- mode streamer : sortie audio dédiée (pour garder la musique hors des VOD Twitch) ---------- */
@@ -600,7 +706,8 @@ async function cloudPull() {
     } else {
       let ch = false;
       if (!t.up) { t.up = true; ch = true; }
-      if ((e.u || 0) > (t.u || 0)) { t.fav = !!e.fav; t.skip = !!e.skip; t.u = e.u; ch = true; }
+      if ((e.u || 0) > (t.u || 0)) { t.fav = !!e.fav; t.skip = !!e.skip; t.u = e.u; ch = true;
+        Object.assign(t, { title: e.title || t.title, artist: e.artist || t.artist, aa: e.aa || t.aa, album: e.album || t.album, no: e.no || 0, disc: e.disc || 0, year: e.year || '' }); }
       else if ((t.u || 0) > (e.u || 0)) dirty = true;
       if (ch) batch.push(t);
     }
@@ -881,6 +988,9 @@ function bind() {
     else if (a === 'cloud-off') cloudOff();
     else if (a === 'sink-pick') audioOutPick();
     else if (a === 'sink-reset') audioOutReset();
+    else if (a === 'free-local') freeLocal();
+    else if (a === 'fix-online') fixOnline();
+    else if (a === 'regroup') regroupArtists();
   });
   $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sheet').hidden = true; const b = e.target.closest('[data-s]'); if (b) sheetAction(b.dataset.s); });
 
