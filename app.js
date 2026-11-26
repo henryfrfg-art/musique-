@@ -33,11 +33,11 @@ function toast(m, ms = 2200, kind = '') {
 }
 
 /* ---------- confirmation (remplace confirm() natif) ---------- */
-function askConfirm(title, text, okLabel = 'Supprimer') {
+function askConfirm(title, text, okLabel = 'Supprimer', kind = 'danger') {
   return new Promise(res => {
     const p = $('#sheetPanel');
     p.innerHTML = `<div class="hd"><div class="t">${esc(title)}</div><p>${esc(text)}</p></div>
-      <button class="danger" data-c="1">${esc(okLabel)}</button><button class="cancel" data-c="0">Annuler</button>`;
+      <button class="${kind}" data-c="1">${esc(okLabel)}</button><button class="cancel" data-c="0">Annuler</button>`;
     p.dataset.mode = 'confirm'; $('#sheet').hidden = false;
     const done = v => { p.dataset.mode = ''; $('#sheet').hidden = true; p.removeEventListener('click', h); $('#sheet').removeEventListener('click', bg); res(v); };
     const h = e => { const b = e.target.closest('[data-c]'); if (b) done(b.dataset.c === '1'); };
@@ -90,6 +90,9 @@ const idbGet = (st, k) => tx(st, 'readonly', s => s.get(k));
 const idbPut = (st, v, k) => tx(st, 'readwrite', s => k === undefined ? s.put(v) : s.put(v, k));
 const idbDel = (st, k) => tx(st, 'readwrite', s => s.delete(k));
 const idbAll = st => tx(st, 'readonly', s => s.getAll());
+function idbPutMany(st, arr) {
+  return new Promise((res, rej) => { const t = db.transaction(st, 'readwrite'), s = t.objectStore(st); arr.forEach(v => s.put(v)); t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error); });
+}
 
 /* ---------- état ---------- */
 const S = {
@@ -107,7 +110,8 @@ const coverURLs = new Map();
 async function coverURL(t) {
   if (!t || !t.cover) return null;
   if (coverURLs.has(t.id)) return coverURLs.get(t.id);
-  const b = await idbGet('blobs', 'c:' + t.id); if (!b) return null;
+  const b = await idbGet('blobs', 'c:' + t.id);
+  if (!b) return t.remote && t.cu && cloudBase() ? cloudURL('c', t.id) : null;
   const u = URL.createObjectURL(b); coverURLs.set(t.id, u); return u;
 }
 const setBg = (el, u) => { el.style.backgroundImage = u ? `url("${u}")` : ''; el.classList.toggle('has', !!u); };
@@ -147,7 +151,8 @@ function getDur(file) {
 async function importFiles(files) {
   files = [...files].filter(f => AUDIO_RE.test(f.name) || (f.type || '').startsWith('audio/'));
   if (!files.length) return toast('Aucun fichier audio trouvé');
-  let added = 0, n = 0;
+  let added = 0, n = 0, lock = null;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch { }   // évite la mise en veille pendant un long import
   for (const f of files) {
     n++; toast(`Import ${n}/${files.length}…`, 60000);
     const id = hash(f.name + '|' + f.size);
@@ -161,7 +166,7 @@ async function importFiles(files) {
       const t = {
         id, title: (tags.title || ft || base).trim(), artist: (tags.artist || fa || 'Artiste inconnu').trim(),
         album: (tags.album || 'Album inconnu').trim(), no: parseInt(tags.track) || 0, disc: parseInt(g('TPOS')) || 0,
-        year: tags.year || '', dur: await getDur(f), added: Date.now(), plays: 0, last: 0, fav: false, cover: false, noCover: false
+        year: tags.year || '', dur: await getDur(f), size: f.size, added: Date.now(), plays: 0, last: 0, fav: false, cover: false, noCover: false
       };
       t.aa = (typeof g('TPE2') === 'string' && g('TPE2').trim()) || t.artist;
       const blob = f.type ? f : new Blob([f], { type: MIME[ext] || 'audio/mpeg' });
@@ -171,9 +176,13 @@ async function importFiles(files) {
         await idbPut('blobs', cb, 'c:' + id); t.cover = true;
       }
       await idbPut('tracks', t); S.tracks.set(id, t); added++;
+      if (added % 100 === 0) rerender();
     } catch (e) { console.error(e); }
   }
-  toast(added ? `${added} morceau${added > 1 ? 'x' : ''} ajouté${added > 1 ? 's' : ''}` : 'Déjà dans la bibliothèque');
+  try { await lock?.release(); } catch { }
+  const dg = added ? dupeCandidates().length : 0;
+  toast((added ? `${added} morceau${added > 1 ? 'x' : ''} ajouté${added > 1 ? 's' : ''}` : 'Déjà dans la bibliothèque') +
+    (dg ? ` · ${dg} doublon${dg > 1 ? 's' : ''} possible${dg > 1 ? 's' : ''} (voir Réglages)` : ''), dg ? 4500 : 2200);
   render(); fetchCovers();
 }
 
@@ -182,24 +191,29 @@ async function itunesCover(t) {
   try {
     const term = encodeURIComponent(t.aa + ' ' + t.album);
     const r = await fetch(`https://itunes.apple.com/search?term=${term}&entity=album&limit=1`);
+    if (!r.ok) return undefined;   // limite de débit ou erreur serveur : on réessaiera plus tard
     const res = (await r.json()).results?.[0]; if (!res?.artworkUrl100) return null;
     const a = norm(res.artistName), b = norm(t.aa); if (!(a.includes(b) || b.includes(a))) return null;
-    const ir = await fetch(res.artworkUrl100.replace('100x100bb', '600x600bb')); if (!ir.ok) return null;
+    const ir = await fetch(res.artworkUrl100.replace('100x100bb', '600x600bb')); if (!ir.ok) return undefined;
     return await ir.blob();
-  } catch { return null; }
+  } catch { return undefined; }
 }
-let fetchingCovers = false;
+let fetchingCovers = false, COVER_GAP = 3200;   // iTunes bloque au-delà d'environ 20 requêtes par minute
 async function fetchCovers() {
   if (fetchingCovers || !navigator.onLine) return; fetchingCovers = true;
   try {
     const groups = new Map();
     for (const t of all()) if (!t.cover && !t.noCover) { const k = t.aa + '\u0001' + t.album; (groups.get(k) || groups.set(k, []).get(k)).push(t); }
+    let done = 0;
     for (const list of groups.values()) {
       const t0 = list[0], known = t0.aa !== 'Artiste inconnu' && t0.album !== 'Album inconnu';
-      const blob = known ? await itunesCover(t0) : null;
+      let blob = null;
+      if (known) { blob = await itunesCover(t0); if (blob === undefined) break; }   // erreur temporaire : on s'arrête, on réessaiera plus tard
       for (const t of list) { if (blob) { await idbPut('blobs', blob, 'c:' + t.id); t.cover = true; } else t.noCover = true; await idbPut('tracks', t); }
+      if (known) await new Promise(r => setTimeout(r, COVER_GAP));
+      if (++done % 10 === 0) rerender();
     }
-  } finally { fetchingCovers = false; render(); }
+  } finally { fetchingCovers = false; rerender(); }
 }
 
 /* ---------- paroles (LRCLIB) ---------- */
@@ -271,9 +285,10 @@ async function playIndex(i) {
   const t = S.tracks.get(S.queue[i]); if (!t) return;
   S.qi = i; S.counted = false;
   const blob = await idbGet('blobs', 'a:' + t.id);
-  if (!blob) return toast('Fichier introuvable');
-  if (curURL) URL.revokeObjectURL(curURL);
-  curURL = URL.createObjectURL(blob); audio.src = curURL;
+  if (curURL) { URL.revokeObjectURL(curURL); curURL = null; }
+  if (blob) { curURL = URL.createObjectURL(blob); audio.src = curURL; }
+  else if (t.up || t.remote) { if (!cloudBase()) return toast('Cloud non configuré (Réglages)', 3000, 'err'); audio.src = cloudURL('a', t.id); }
+  else return toast('Fichier introuvable', 2500, 'err');
   audio.play().catch(e => console.warn(e));
   S.lyrics = null; updateNow(); loadLyrics(t);
 }
@@ -281,12 +296,27 @@ function next(auto) {
   if (!S.queue.length) return;
   if (auto && S.repeat === 'one') { audio.currentTime = 0; audio.play(); return; }
   let i = S.qi + 1;
-  if (i >= S.queue.length) { if (S.repeat === 'all' || !auto) i = 0; else { audio.pause(); return; } }
-  playIndex(i);
+  for (let n = 0; n <= S.queue.length; n++) {
+    if (i >= S.queue.length) { if (S.repeat === 'all' || !auto) i = 0; else { audio.pause(); return; } }
+    if (!S.tracks.get(S.queue[i])?.skip) return playIndex(i);
+    i++;
+  }
 }
 function prev() {
   if (audio.currentTime > 3) { audio.currentTime = 0; return; }
-  let i = S.qi - 1; if (i < 0) i = S.repeat === 'all' ? S.queue.length - 1 : 0; playIndex(i);
+  let i = S.qi - 1;
+  for (let n = 0; n <= S.queue.length; n++) {
+    if (i < 0) { if (S.repeat === 'all') i = S.queue.length - 1; else { audio.currentTime = 0; return; } }
+    if (!S.tracks.get(S.queue[i])?.skip) return playIndex(i);
+    i--;
+  }
+  audio.currentTime = 0;
+}
+const playable = id => !S.tracks.get(id)?.skip;
+function playAll(sh) {
+  const ids = S.listIds.filter(playable);
+  if (!ids.length) return toast('Tous les morceaux de cette liste sont désactivés', 2800, 'err');
+  playList(ids, 0, sh);
 }
 function toggleShuffle() {
   const c = S.queue[S.qi]; S.shuffle = !S.shuffle;
@@ -315,6 +345,7 @@ async function updateNow() {
 function markPlaying() { const id = S.queue[S.qi]; $$('#main .row').forEach(r => r.classList.toggle('now', r.dataset.id === id)); }
 
 audio.addEventListener('play', updateCtrl); audio.addEventListener('pause', updateCtrl);
+audio.addEventListener('error', () => { const t = cur(); if (t && !curURL && audio.getAttribute('src')) toast(navigator.onLine ? 'Impossible de lire ce morceau depuis le cloud' : 'Pas de connexion internet', 3500, 'err'); });
 audio.addEventListener('ended', () => next(true));
 audio.addEventListener('timeupdate', () => {
   const d = audio.duration || 0, c = audio.currentTime;
@@ -337,13 +368,15 @@ const MIXES = [
   { k: 'fav', n: 'Favoris', e: '❤️', f: l => l.filter(t => t.fav) },
   { k: 'rand', n: 'Mix aléatoire', e: '🎲', f: l => shuffle([...l]).slice(0, 100) }
 ];
-const tabOf = v => ({ songs: 'songs', artists: 'artists', artist: 'artists', albums: 'albums', album: 'albums', mixes: 'mixes', mix: 'mixes', settings: 'settings' }[v.t]);
+const tabOf = v => ({ songs: 'songs', artists: 'artists', artist: 'artists', albums: 'albums', album: 'albums', mixes: 'mixes', mix: 'mixes', settings: 'settings', dupes: 'settings', skips: 'settings' }[v.t]);
 const emptyHTML = (ico, h, p, btn) => `<div class="empty"><div class="ico">${ic(ico)}</div><h2>${h}</h2><p>${p}</p>${btn || ''}</div>`;
 const themeCard = t => `<button class="tcard" data-theme="${t.k}" data-act="theme" data-k="${t.k}" aria-pressed="${t.k === curTheme()}" aria-label="Thème ${esc(t.n)}">
   <span class="tc-mock"><span class="tc-panel"><b></b><b></b></span><span class="tc-pill"></span></span>
   <span class="tc-name">${esc(t.n)}</span><span class="tc-check">${ic('check')}</span></button>`;
 function settingsHTML() {
   const lib = all(), tot = lib.reduce((a, t) => a + (t.dur || 0), 0), h = Math.floor(tot / 3600), m = Math.round(tot % 3600 / 60);
+  const cfg = cloudCfg(), nCloud = lib.filter(t => t.up || t.remote).length, nToSend = lib.filter(t => !t.remote && !t.up).length;
+  const sink = sinkCfg(), canSink = typeof audio.setSinkId === 'function' && !!navigator.mediaDevices?.selectAudioOutput;
   const nArt = new Set(lib.map(t => t.aa)).size, nAlb = new Set(lib.map(albumKey)).size, nCov = lib.filter(t => t.cover).length;
   const themes = THEME_CATS.map(c => `<h4>${c.n}</h4><div class="tgrid">${THEMES.filter(t => t.c === c.c).map(themeCard).join('')}</div>`).join('');
   return `<section class="set"><h3>Apparence</h3><p class="hint">Choisis un thème : il s'applique tout de suite à toute l'appli et reste enregistré.</p>${themes}</section>
@@ -361,6 +394,31 @@ function settingsHTML() {
     <div class="kv"><span>Morceau suivant / précédent</span><span><span class="kbd">Maj</span> + <span class="kbd">→</span> / <span class="kbd">←</span></span></div>
     <div class="kv"><span>Rechercher</span><span><span class="kbd">/</span></span></div>
     <div class="kv"><span>Afficher le lecteur</span><span><span class="kbd">Entrée</span></span></div></div></section>
+  <section class="set"><h3>Cloud</h3><p class="hint">Mets ta musique en ligne pour l'écouter sur tous tes appareils, sans garder ton PC allumé. Entre ici l'adresse et le mot de passe de ton espace de stockage (voir le guide).</p><div class="set-card">
+    <div class="field"><label for="cloudUrl">Adresse du cloud</label><input id="cloudUrl" type="url" inputmode="url" placeholder="https://ma-musique.ton-nom.workers.dev" value="${esc(cfg.url || '')}" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    <div class="field"><label for="cloudTok">Mot de passe</label><input id="cloudTok" type="password" placeholder="Le même que sur Cloudflare" value="${esc(cfg.token || '')}" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+    <div class="set-actions"><button class="pill" data-act="cloud-connect">${cfg.url ? 'Enregistrer et tester' : 'Se connecter'}</button><button class="pill alt" data-act="cloud-gen">Générer un mot de passe</button></div>
+    ${cfg.url ? `<div class="kv"><span>État</span><span id="cloudStatus">${esc(S.cloudMsg || 'Connecté')}</span></div>
+    <div class="kv"><span>Morceaux dans le cloud</span><span>${nCloud}</span></div>
+    <div class="kv"><span>À envoyer depuis cet appareil</span><span>${nToSend}</span></div>
+    <div class="bar"><i id="cloudBar"></i></div>
+    <div class="set-actions"><button class="pill alt" data-act="cloud-sync">Synchroniser</button>${nToSend ? '<button class="pill" data-act="cloud-upload">Envoyer vers le cloud</button>' : ''}<button class="pill alt" data-act="cloud-off">Se déconnecter</button></div>` : ''}
+  </div></section>
+  <section class="set"><h3>Mode streamer (Twitch)</h3><p class="hint">Pour que ta musique s'entende en direct mais pas dans les rediffusions (VOD) : envoie-la vers une sortie audio à part, puis, dans OBS, mets cette source seulement sur la piste du direct.</p><div class="set-card">
+    <div class="kv"><span>Sortie audio de la musique</span><span>${esc(sink?.label || 'Par défaut')}</span></div>
+    ${canSink ? `<div class="set-actions"><button class="pill alt" data-act="sink-pick">Choisir la sortie audio</button>${sink ? '<button class="pill alt" data-act="sink-reset">Sortie par défaut</button>' : ''}</div>` : '<p class="hint" style="padding:10px 0">Disponible sur PC, avec Chrome ou Edge à jour.</p>'}
+    <div class="guide"><h4>Réglages dans OBS</h4><ol>
+      <li><b>Settings → Stream</b> : connecte ton compte Twitch.</li>
+      <li><b>Settings → Output</b> : coche « Enable Custom Encoder Settings », puis « Twitch VOD Track ».</li>
+      <li>Ajoute une source <b>Audio Output Capture</b> sur la sortie choisie ci-dessus (une sortie virtuelle comme VB-Audio Cable, ou une 2<sup>e</sup> sortie de ton PC).</li>
+      <li>Dans le <b>Mélangeur audio → engrenage → Advanced Audio Properties</b> : pour cette source, garde la <b>piste 1</b> (le direct) et décoche la <b>piste 2</b> (la VOD).</li>
+      <li>Pour l'entendre toi-même : « Audio Monitoring » de cette source sur « Monitor and Output ».</li></ol>
+      <p class="hint">Les noms des menus peuvent varier selon la langue d'OBS. Cela évite les passages muets dans les rediffusions ; le direct reste soumis aux règles de Twitch sur la musique.</p></div>
+  </div></section>
+  <section class="set"><h3>Nettoyage</h3><div class="set-card">
+    <div class="kv"><span>Morceaux désactivés</span><span>${lib.filter(t => t.skip).length}</span></div>
+    <div class="set-actions"><button class="pill alt" data-act="scan-dupes">Chercher les doublons</button><button class="pill alt" data-act="scan-skips">Gérer les interludes</button></div></div>
+    <p class="hint" style="margin-top:10px">Un morceau désactivé reste dans ta bibliothèque mais est sauté en lecture, en aléatoire et dans les mixes. Tu peux toujours le lancer en le touchant.</p></section>
   <section class="set"><h3>Zone sensible</h3><div class="set-card"><div class="set-actions"><button class="pill danger" data-act="wipe">Tout supprimer</button></div></div>
     <p class="hint" style="margin-top:10px">Efface tous les morceaux, pochettes et paroles de cet appareil. Tes fichiers d'origine ne sont pas touchés.</p></section>`;
 }
@@ -371,21 +429,22 @@ const covT = list => (list.find(t => t.cover) || list[0]).id;
 const albumKey = t => t.aa + '\u0001' + t.album;
 
 function rowHTML(t, i) {
-  return `<div class="row" data-act="play" data-i="${i}" data-id="${t.id}"><div class="cv" data-cid="${t.id}"></div>
-  <div class="meta"><div class="t">${esc(t.title)}</div><div class="s">${esc(t.artist)}<span class="sepalb"> · ${esc(t.album)}</span></div></div>
+  return `<div class="row${t.skip ? ' off' : ''}" data-act="play" data-i="${i}" data-id="${t.id}"><div class="cv" data-cid="${t.id}"></div>
+  <div class="meta"><div class="t">${esc(t.title)}</div><div class="s">${esc(t.artist)}<span class="sepalb"> · ${esc(t.album)}</span>${t.skip ? ' · désactivé' : ''}</div></div>
   <div class="al">${esc(t.album)}</div><div class="d">${t.dur ? fmt(t.dur) : ''}</div><button class="more" data-act="more" data-id="${t.id}" aria-label="Options">${ic('more', 'f')}</button></div>`;
 }
 const listHTML = l => l.map((t, i) => rowHTML(t, i)).join('');
 const btnsHTML = '<div class="btns"><button class="pill" data-act="playall">▶ Lire</button><button class="pill alt" data-act="shuffleall">Aléatoire</button></div>';
 const hero = (title, sub, tid) => `<div class="hero"><div class="cv big" data-cid="${tid}"></div><div><h2>${esc(title)}</h2><p>${esc(sub)}</p>${btnsHTML}</div></div>`;
-const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+const PLURALS = { morceau: 'morceaux', 'échec': 'échecs' };
+const plural = (n, w) => `${n} ${n > 1 ? (PLURALS[w] || w + 's') : w}`;
 
 function render() {
   const v = S.view, q = norm(S.query), main = $('#main'); let html = '', ids = [];
   const lib = all(), match = t => !q || norm(t.title + ' ' + t.artist + ' ' + t.album).includes(q);
-  const titles = { songs: 'Morceaux', artists: 'Artistes', albums: 'Albums', mixes: 'Mixes', settings: 'Réglages' };
+  const titles = { songs: 'Morceaux', artists: 'Artistes', albums: 'Albums', mixes: 'Mixes', settings: 'Réglages', dupes: 'Doublons', skips: 'Interludes' };
   $('#title').textContent = titles[v.t] || v.title || '';
-  $('#back').hidden = !['artist', 'album', 'mix'].includes(v.t);
+  $('#back').hidden = !['artist', 'album', 'mix', 'dupes', 'skips'].includes(v.t);
   $('#searchbar').hidden = !['songs', 'artists', 'albums'].includes(v.t);
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tabOf(v)));
 
@@ -419,8 +478,12 @@ function render() {
   } else if (v.t === 'mix') {
     const l = (v.ids || []).map(id => S.tracks.get(id)).filter(Boolean); ids = l.map(t => t.id);
     html = l.length ? `<div class="hero" style="padding-bottom:6px"><div>${btnsHTML}</div></div>` + listHTML(l) : '<div class="empty"><p>Rien ici pour l\'instant.</p></div>';
+  } else if (v.t === 'dupes') { html = dupesHTML(v);
+  } else if (v.t === 'skips') { html = skipsHTML(v, lib);
   }
+  const keepU = $('#cloudUrl')?.value, keepT = $('#cloudTok')?.value, keepTy = $('#cloudTok')?.type;
   main.innerHTML = html; S.listIds = ids; hydrate(); markPlaying();
+  if (v.t === 'settings' && keepU != null) { $('#cloudUrl').value = keepU; $('#cloudTok').value = keepT; if (keepTy) $('#cloudTok').type = keepTy; }
   if (v.t === 'mixes' || v.t === 'settings') storageInfo();
 }
 async function storageInfo() {
@@ -435,6 +498,7 @@ function openSheet(t) {
   p.innerHTML = `<div class="hd"><div class="t">${esc(t.title)}</div><div class="s">${esc(t.artist)}</div></div>
   <button data-s="next">Lire ensuite</button><button data-s="queue">Ajouter à la file d'attente</button>
   <button data-s="fav">${t.fav ? 'Retirer des favoris' : 'Ajouter aux favoris'}</button>
+  <button data-s="skip">${t.skip ? 'Réactiver ce morceau' : 'Désactiver (sauter à la lecture)'}</button>
   <button data-s="artist">Voir l'artiste</button><button data-s="album">Voir l'album</button>
   <button class="danger" data-s="del">Supprimer de la bibliothèque</button>`;
   p.dataset.id = t.id; $('#sheet').hidden = false;
@@ -445,21 +509,327 @@ async function sheetAction(a) {
     if (!S.queue.length) return playList([t.id]);
     S.queue = S.queue.filter((x, i) => x !== t.id || i === S.qi); const at = a === 'next' ? S.qi + 1 : S.queue.length;
     S.queue.splice(at, 0, t.id); toast(a === 'next' ? 'Lecture ensuite' : 'Ajouté à la file');
-  } else if (a === 'fav') { t.fav = !t.fav; await idbPut('tracks', t); updateCtrl(); toast(t.fav ? 'Ajouté aux favoris' : 'Retiré des favoris'); }
+  } else if (a === 'fav') { t.fav = !t.fav; t.u = Date.now(); await idbPut('tracks', t); cloudDirty(); updateCtrl(); toast(t.fav ? 'Ajouté aux favoris' : 'Retiré des favoris'); }
+  else if (a === 'skip') { t.skip = !t.skip; t.u = Date.now(); await idbPut('tracks', t); cloudDirty(); rerender(); toast(t.skip ? 'Morceau désactivé' : 'Morceau réactivé'); }
   else if (a === 'artist') { closeFull(); go({ t: 'artist', key: t.aa }); }
   else if (a === 'album') { closeFull(); go({ t: 'album', key: albumKey(t) }); }
   else if (a === 'del') {
-    if (!await askConfirm('Supprimer ce morceau ?', `« ${t.title} » sera retiré de la bibliothèque de cet appareil.`)) return;
-    await idbDel('tracks', t.id); await idbDel('blobs', 'a:' + t.id); await idbDel('blobs', 'c:' + t.id); await idbDel('lyrics', t.id);
-    S.tracks.delete(t.id); render(); toast('Supprimé');
+    if (!await askConfirm('Supprimer ce morceau ?', `« ${t.title} » sera retiré de la bibliothèque de cet appareil${(t.up || t.remote) && cloudBase() ? ' et du cloud' : ''}.`)) return;
+    await deleteTracks([t.id]); render(); toast('Supprimé');
   }
 }
+const rerender = () => { if (document.activeElement?.matches?.('#main input')) return; const sc = $('#main').scrollTop; render(); $('#main').scrollTop = sc; };
+async function deleteTracks(ids, cloudToo = true) {
+  const set = new Set(ids), playing = cur()?.id;
+  const inCloud = cloudToo && cloudBase() ? ids.filter(id => { const t = S.tracks.get(id); return t && (t.up || t.remote); }) : [];
+  if (inCloud.length) { const tomb = cloudTomb(); inCloud.forEach(id => tomb.add(id)); cloudTomb(tomb); }
+  for (const id of ids) {
+    await idbDel('tracks', id); await idbDel('blobs', 'a:' + id); await idbDel('blobs', 'c:' + id); await idbDel('lyrics', id);
+    S.tracks.delete(id); const u = coverURLs.get(id); if (u) { URL.revokeObjectURL(u); coverURLs.delete(id); }
+  }
+  if (set.has(playing)) { audio.pause(); audio.removeAttribute('src'); S.queue = []; S.orig = []; S.qi = -1; $('#mini').hidden = true; closeFull(); updateCtrl(); }
+  else { S.queue = S.queue.filter(x => !set.has(x)); S.orig = S.orig.filter(x => !set.has(x)); S.qi = playing ? S.queue.indexOf(playing) : -1; }
+  if (inCloud.length) { inCloud.forEach(id => { cloudFetch('/a/' + id, { method: 'DELETE' }).catch(() => { }); cloudFetch('/c/' + id, { method: 'DELETE' }).catch(() => { }); }); cloudDirty(); }
+}
+
+/* ---------- mode streamer : sortie audio dédiée (pour garder la musique hors des VOD Twitch) ---------- */
+const sinkCfg = () => { try { return JSON.parse(localStorage.getItem('sink') || 'null'); } catch { return null; } };
+async function audioOutPick() {
+  try {
+    const d = await navigator.mediaDevices.selectAudioOutput();
+    await audio.setSinkId(d.deviceId);
+    try { localStorage.setItem('sink', JSON.stringify({ id: d.deviceId, label: d.label })); } catch { }
+    toast('Sortie audio : ' + (d.label || 'choisie'), 3000);
+  } catch (e) { if (e?.name !== 'NotAllowedError' && e?.name !== 'AbortError') toast('Impossible de changer la sortie audio', 3500, 'err'); }
+  render();
+}
+async function audioOutReset() {
+  try { await audio.setSinkId(''); localStorage.removeItem('sink'); } catch { }
+  render(); toast('Sortie audio par défaut', 2500);
+}
+
+/* ---------- cloud (Cloudflare Worker + R2) ---------- */
+const cloudCfg = () => { try { return JSON.parse(localStorage.getItem('cloud') || '{}'); } catch { return {}; } };
+const cloudSave = c => { try { c && c.url ? localStorage.setItem('cloud', JSON.stringify(c)) : localStorage.removeItem('cloud'); } catch { } };
+const cloudBase = () => (cloudCfg().url || '').replace(/\/+$/, '');
+const cloudURL = (k, id) => `${cloudBase()}/${k}/${id}?k=${encodeURIComponent(cloudCfg().token || '')}`;
+function cloudTomb(set) {   // morceaux supprimés ici et pas encore retirés de la liste du cloud
+  if (set) { try { set.size ? localStorage.setItem('cloudTomb', JSON.stringify([...set])) : localStorage.removeItem('cloudTomb'); } catch { } return set; }
+  try { return new Set(JSON.parse(localStorage.getItem('cloudTomb') || '[]')); } catch { return new Set(); }
+}
+async function cloudFetch(path, opts = {}) {
+  const c = cloudCfg(); if (!c.url) throw new Error('Cloud non configuré');
+  return fetch(cloudBase() + path, { ...opts, headers: { Authorization: 'Bearer ' + (c.token || ''), ...(opts.headers || {}) } });
+}
+async function cloudError(r) { let m = ''; try { m = (await r.json()).error || ''; } catch { } return Object.assign(new Error(m || ('Erreur ' + r.status)), { status: r.status }); }
+const cloudErrMsg = e => e?.status === 401 ? 'Mot de passe incorrect.' : e instanceof TypeError ? 'Impossible de joindre le cloud : vérifie l\'adresse et ta connexion.' : (e?.message || 'Erreur inconnue');
+function cloudStatus(msg, pct) {
+  S.cloudMsg = msg; const el = $('#cloudStatus'); if (el) el.textContent = msg;
+  if (pct != null) { const b = $('#cloudBar'); if (b) b.style.width = Math.max(0, Math.min(100, pct)) + '%'; }
+}
+async function cloudList(prefix) { const r = await cloudFetch('/list?prefix=' + encodeURIComponent(prefix)); if (!r.ok) throw await cloudError(r); return new Set((await r.json()).ids); }
+async function cloudPut(path, body, type) {
+  let last;
+  for (let n = 0; n < 3; n++) {
+    try {
+      const hdr = { 'Content-Type': type };
+      if (typeof body !== 'string') hdr['X-Amz-Content-Sha256'] = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await body.arrayBuffer()))].map(b => b.toString(16).padStart(2, '0')).join('');
+      const r = await cloudFetch(path, { method: 'PUT', body, headers: hdr });
+      if (r.ok) return;
+      last = await cloudError(r); if ([401, 403, 413].includes(r.status)) throw last;
+    } catch (e) { last = e; if (e.status) throw e; }
+    await new Promise(r => setTimeout(r, 2000 * (n + 1)));
+  }
+  throw last;
+}
+async function cloudPool(items, n, fn) { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < items.length && !S.cloudStop) await fn(items[i++]); })); }
+
+async function cloudPull() {
+  const r = await cloudFetch('/library.json', { cache: 'no-store' });
+  if (r.status !== 404 && !r.ok) throw await cloudError(r);
+  const lib = r.status === 404 ? { tracks: [] } : await r.json(), tomb = cloudTomb(), inLib = new Set(), batch = [];
+  let added = 0, removed = 0, dirty = false;
+  for (const e of lib.tracks || []) {
+    if (tomb.has(e.id)) { dirty = true; continue; }
+    inLib.add(e.id); const t = S.tracks.get(e.id);
+    if (!t) {
+      const n = { id: e.id, title: e.title || 'Sans titre', artist: e.artist || 'Artiste inconnu', aa: e.aa || e.artist || 'Artiste inconnu', album: e.album || 'Album inconnu',
+        no: e.no || 0, disc: e.disc || 0, year: e.year || '', dur: e.dur || 0, size: e.size || 0, added: e.added || Date.now(), plays: 0, last: 0,
+        fav: !!e.fav, skip: !!e.skip, u: e.u || 0, cover: !!e.cover, cu: !!e.cover, noCover: false, remote: true, up: true };
+      S.tracks.set(n.id, n); batch.push(n); added++;
+    } else {
+      let ch = false;
+      if (!t.up) { t.up = true; ch = true; }
+      if ((e.u || 0) > (t.u || 0)) { t.fav = !!e.fav; t.skip = !!e.skip; t.u = e.u; ch = true; }
+      else if ((t.u || 0) > (e.u || 0)) dirty = true;
+      if (ch) batch.push(t);
+    }
+  }
+  const gone = [];
+  for (const t of all()) {
+    if (inLib.has(t.id)) continue;
+    if (t.remote) gone.push(t.id);                          // supprimé depuis un autre appareil
+    else if (t.up) { t.up = false; t.cu = false; batch.push(t); }   // le cloud ne l'a plus : à renvoyer si besoin
+  }
+  if (batch.length) await idbPutMany('tracks', batch);
+  if (gone.length) { await deleteTracks(gone, false); removed = gone.length; }
+  return { added, removed, total: inLib.size, dirty };
+}
+async function cloudPush() {
+  const tomb = cloudTomb();
+  const tracks = all().filter(t => (t.up || t.remote) && !tomb.has(t.id)).map(t => ({ id: t.id, title: t.title, artist: t.artist, aa: t.aa, album: t.album, no: t.no, disc: t.disc, year: t.year,
+    dur: t.dur, size: t.size || 0, added: t.added, cover: !!t.cu, fav: !!t.fav, skip: !!t.skip, u: t.u || 0 }));
+  const r = await cloudFetch('/library.json', { method: 'PUT', body: JSON.stringify({ v: 1, updated: Date.now(), tracks }), headers: { 'Content-Type': 'application/json' } });
+  if (!r.ok) throw await cloudError(r);
+  cloudTomb(new Set());
+}
+async function cloudSync(forcePush) {
+  if (S.cloudBusy || !cloudBase() || !navigator.onLine) return null;
+  S.cloudBusy = true;
+  try { const r = await cloudPull(); if (forcePush || r.dirty) await cloudPush(); S.cloudLast = Date.now(); return r; }
+  finally { S.cloudBusy = false; }
+}
+function cloudDirty() {
+  if (!cloudBase()) return;
+  clearTimeout(S.cloudT); S.cloudT = setTimeout(() => cloudSync(true).catch(() => { }), 4000);
+}
+async function cloudConnect() {
+  let url = ($('#cloudUrl')?.value || '').trim(), token = ($('#cloudTok')?.value || '').trim();
+  if (!url || !token) return toast('Renseigne l\'adresse et le mot de passe', 2800, 'err');
+  if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+  url = url.replace(/\/+$/, ''); const prev = cloudCfg();
+  cloudSave({ url, token }); cloudStatus('Test de la connexion…');
+  try {
+    const r = await cloudFetch('/ping'); if (!r.ok) throw await cloudError(r);
+    cloudStatus('Connecté ✓ — synchronisation…');
+    S.cloudBusy = false; const res = await cloudSync(false);
+    cloudStatus('Connecté ✓'); toast(res && res.total ? `Connecté : ${plural(res.total, 'morceau')} dans le cloud` : 'Connecté ✓ — le cloud est vide pour l\'instant', 3500);
+  } catch (e) { cloudSave(prev.url ? prev : null); cloudStatus(cloudErrMsg(e)); toast(cloudErrMsg(e), 5000, 'err'); }
+  render();
+}
+function cloudGen() {
+  const ch = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', pw = Array.from(crypto.getRandomValues(new Uint8Array(28)), b => ch[b % ch.length]).join('');
+  const el = $('#cloudTok'); el.type = 'text'; el.value = pw; toast('Copie ce mot de passe : tu le colleras aussi sur Cloudflare', 6000);
+}
+async function cloudManualSync() {
+  if (S.cloudBusy) return toast('Une opération est déjà en cours', 2200);
+  cloudStatus('Synchronisation…');
+  try { const r = await cloudSync(true); cloudStatus('Synchronisé ✓'); toast(r ? `Synchronisé : +${r.added} · −${r.removed}` : 'Hors connexion', 2500); }
+  catch (e) { cloudStatus(cloudErrMsg(e)); toast(cloudErrMsg(e), 5000, 'err'); }
+  render();
+}
+async function cloudOff() {
+  const remote = all().filter(t => t.remote).map(t => t.id);
+  if (!await askConfirm('Se déconnecter du cloud ?', remote.length ? `Les ${plural(remote.length, 'morceau')} qui ne sont que dans le cloud disparaîtront de cet appareil (ils restent dans le cloud). Tes fichiers locaux ne sont pas touchés.` : 'Cet appareil ne se synchronisera plus avec le cloud. Rien n\'est supprimé.', 'Se déconnecter')) return;
+  if (remote.length) await deleteTracks(remote, false);
+  cloudSave(null); cloudTomb(new Set()); S.cloudMsg = ''; render(); toast('Déconnecté du cloud');
+}
+async function cloudUpload() {
+  if (S.cloudBusy) return toast('Une opération est déjà en cours', 2200);
+  S.cloudBusy = true; S.cloudStop = false; let lock = null;
+  try { lock = await navigator.wakeLock?.request('screen'); } catch { }
+  const upd = (m, p) => { cloudStatus(m, p); toast(m, 60000); };
+  try {
+    upd('Préparation de l\'envoi…', 0);
+    const have = await cloudList('a/'), haveC = await cloudList('c/'), todo = [], coverTodo = [], fix = [];
+    let total = 0;
+    for (const t of all()) {
+      if (t.remote) continue;
+      const up = have.has(t.id), cu = haveC.has(t.id);
+      if (t.up !== up || !!t.cu !== cu) { t.up = up; t.cu = cu; fix.push(t); }
+      if (!up) { const b = await idbGet('blobs', 'a:' + t.id); if (!b) continue; t.size = b.size; total += b.size; todo.push(t); }
+      if (t.cover && !cu) coverTodo.push(t);
+    }
+    if (fix.length) await idbPutMany('tracks', fix);
+    toast('', 1); $('#toast').classList.remove('on');
+    if (!todo.length && !coverTodo.length) { cloudStatus('Tout est déjà dans le cloud ✓'); toast('Tout est déjà dans le cloud ✓', 3000); await cloudPush(); return; }
+    S.cloudBusy = false;
+    const ok = await askConfirm('Envoyer vers le cloud ?', `${plural(todo.length, 'morceau')} (${mo(total)}) vont être envoyés. Garde l'appli ouverte et l'appareil éveillé pendant l'envoi. Si ça s'arrête, relance : ça reprend là où ça s'est arrêté.${total > 9.5e9 ? ' Attention : ça dépasse les 10 Go gratuits de Cloudflare.' : ''}`, 'Envoyer', 'ok');
+    S.cloudBusy = true; if (!ok) { cloudStatus('Envoi annulé'); return; }
+    let done = 0, sent = 0, fail = 0, bytes = 0, lastPush = 0; const failed = [];
+    const progress = () => upd(`Envoi ${done}/${todo.length} · ${mo(bytes)} sur ${mo(total)}`, total ? bytes / total * 100 : 100);
+    await cloudPool(todo, 3, async t => {
+      try {
+        const b = await idbGet('blobs', 'a:' + t.id); if (!b) throw new Error('fichier local introuvable');
+        await cloudPut('/a/' + t.id, b, b.type || 'audio/mpeg'); t.up = true; bytes += b.size; sent++;
+        await idbPut('tracks', t);
+      } catch (e) { fail++; failed.push(t.title); if (e.status === 401 || e.status === 403) { S.cloudStop = true; S.cloudMsg = cloudErrMsg(e); } }
+      done++; progress();
+    });
+    for (let i = 0; i < coverTodo.length && !S.cloudStop; i++) {
+      const t = coverTodo[i]; const cb = await idbGet('blobs', 'c:' + t.id); if (!cb) continue;
+      try { await cloudPut('/c/' + t.id, cb, cb.type || 'image/jpeg'); t.cu = true; await idbPut('tracks', t); } catch (e) { if (e.status === 401 || e.status === 403) S.cloudStop = true; }
+      if (i % 10 === 0) upd(`Envoi des pochettes ${i}/${coverTodo.length}…`);
+    }
+    await cloudPush();
+    const msg = S.cloudStop ? (S.cloudMsg || 'Envoi interrompu') : `Terminé : ${plural(sent, 'morceau')} envoyé${sent > 1 ? 's' : ''}${fail ? ` · ${plural(fail, 'échec')} (relance pour réessayer)` : ''}`;
+    cloudStatus(msg, 100); toast(msg, 6000, fail || S.cloudStop ? 'err' : '');
+  } catch (e) { cloudStatus(cloudErrMsg(e)); toast(cloudErrMsg(e), 6000, 'err'); }
+  finally { S.cloudBusy = false; try { await lock?.release(); } catch { } rerender(); }
+}
+
+/* ---------- nettoyage : doublons ---------- */
+const FMT = { 'audio/mpeg': 'MP3', 'audio/mp3': 'MP3', 'audio/mp4': 'M4A', 'audio/x-m4a': 'M4A', 'audio/aac': 'AAC', 'audio/flac': 'FLAC', 'audio/x-flac': 'FLAC', 'audio/wav': 'WAV', 'audio/x-wav': 'WAV', 'audio/ogg': 'OGG' };
+const mo = n => (n / 1048576).toFixed(n < 1e7 ? 1 : 0) + ' Mo';
+function titleKey(s) {
+  return norm(s)
+    .replace(/[(\[][^)\]]*\b(feat|ft|featuring|remaster|remastered|explicit|deluxe|bonus|album version)\b[^)\]]*[)\]]/g, ' ')
+    .replace(/\s[-–]\s*(remaster(ed)?(\s\d{4})?|\d{4}\s*remaster(ed)?)\b.*$/, ' ')
+    .replace(/\b(feat|ft)\.?\s.*$/, ' ')
+    .replace(/[^a-z0-9]+/g, ' ').trim();
+}
+const artistKey = a => norm(a).split(/\s*(?:,|;|&|\bfeat\b\.?|\bft\b\.?|\bx\b)\s*/)[0].trim();
+function dupeCandidates() {
+  const g = group(all(), t => artistKey(t.artist) + '|' + titleKey(t.title)), out = [];
+  for (const [k, l] of g) {
+    if (l.length < 2 || k.endsWith('|')) continue;
+    l.sort((a, b) => (a.dur || 0) - (b.dur || 0));
+    let cl = [l[0]];
+    for (let i = 1; i < l.length; i++) {
+      const a = cl[cl.length - 1], b = l[i];
+      if (!a.dur || !b.dur || b.dur - a.dur <= 3) cl.push(b); else { if (cl.length > 1) out.push(cl); cl = [b]; }
+    }
+    if (cl.length > 1) out.push(cl);
+  }
+  return out;
+}
+async function scanDupes() {
+  toast('Analyse de la bibliothèque…', 60000);
+  const groups = [], del = new Set();
+  for (const l of dupeCandidates()) {
+    const items = [];
+    for (const t of l) { const b = await idbGet('blobs', 'a:' + t.id); items.push({ id: t.id, size: b?.size || t.size || 0, type: b?.type || '' }); }
+    const T = x => S.tracks.get(x.id);
+    items.sort((a, b) => b.size - a.size || (T(b).plays - T(a).plays) || (T(a).added - T(b).added));
+    groups.push(items); items.slice(1).forEach(x => del.add(x.id));
+  }
+  $('#toast').classList.remove('on');
+  go({ t: 'dupes', groups, del });
+}
+function dupesHTML(v) {
+  if (!v.groups.length) return emptyHTML('check', 'Aucun doublon', 'Ta bibliothèque est propre : aucun morceau n\'apparaît en double.');
+  const n = v.del.size;
+  return `<p class="hint">Chaque groupe contient le même morceau en plusieurs exemplaires. La version la plus complète (la plus lourde) est gardée par défaut : touche une ligne pour changer d'avis.</p>` +
+    v.groups.map(g => {
+      const t0 = S.tracks.get(g[0].id);
+      return `<div class="sect">${esc(t0.title)} <span class="s">· ${esc(t0.artist)}</span></div>` + g.map(x => {
+        const t = S.tracks.get(x.id), off = v.del.has(x.id);
+        return `<div class="crow" data-act="dupe-toggle" data-id="${x.id}"><span class="chk ${off ? 'on' : ''}">${off ? ic('check') : ''}</span><div class="cv" data-cid="${x.id}"></div>
+          <div class="meta"><div class="t">${esc(t.album)}</div><div class="s">${FMT[x.type] || 'Audio'} · ${mo(x.size)} · ${fmt(t.dur)}${t.plays ? ' · ' + plural(t.plays, 'écoute') : ''}</div></div>
+          <span class="tag ${off ? 'del' : 'keep'}">${off ? 'Supprimer' : 'Garder'}</span></div>`;
+      }).join('');
+    }).join('') +
+    `<div class="stickybar"><button class="pill danger" data-act="dupe-apply" ${n ? '' : 'disabled'}>Supprimer ${plural(n, 'doublon')}</button></div>`;
+}
+function dupeToggle(id) {
+  const v = S.view, g = v.groups.find(g => g.some(x => x.id === id)); if (!g) return;
+  if (v.del.has(id)) v.del.delete(id);
+  else { if (g.every(x => x.id === id || v.del.has(x.id))) return toast('Il faut garder au moins une version', 2400, 'err'); v.del.add(id); }
+  rerender();
+}
+async function dupeApply() {
+  const v = S.view, n = v.del.size; if (!n) return;
+  if (!await askConfirm(`Supprimer ${plural(n, 'doublon')} ?`, 'Les copies cochées sont retirées de cet appareil (et du cloud, si elles y sont). Les écoutes et les favoris sont regroupés sur la version gardée.')) return;
+  const gone = [];
+  for (const g of v.groups) {
+    const keep = g.filter(x => !v.del.has(x.id)), dead = g.filter(x => v.del.has(x.id)); if (!keep.length || !dead.length) continue;
+    const k = S.tracks.get(keep[0].id);
+    for (const x of dead) {
+      const d = S.tracks.get(x.id); if (!d) continue;
+      k.plays = (k.plays || 0) + (d.plays || 0); if (d.fav && !k.fav) k.u = Date.now(); k.fav = !!(k.fav || d.fav); k.last = Math.max(k.last || 0, d.last || 0);
+      if (!k.cover && d.cover) { const cb = await idbGet('blobs', 'c:' + d.id); if (cb) { await idbPut('blobs', cb, 'c:' + k.id); k.cover = true; k.noCover = false; coverURLs.delete(k.id); } }
+      gone.push(d.id);
+    }
+    await idbPut('tracks', k);
+  }
+  await deleteTracks(gone);
+  S.view = S.history.pop() || { t: 'settings' }; render(); toast(`${plural(gone.length, 'doublon')} supprimé${gone.length > 1 ? 's' : ''}`);
+}
+
+/* ---------- nettoyage : interludes / morceaux désactivés ---------- */
+const SKIP_RE = /\b(intro|interlude|interludes|outro|skit|prelude|prologue|epilogue|intermede)\b/;
+const skipReason = (t, thr = 90) => SKIP_RE.test(norm(t.title)) ? 'Titre' : (t.dur && t.dur < thr ? 'Court · ' + fmt(t.dur) : '');
+function scanSkips() {
+  go({ t: 'skips', thr: 90, sel: new Set(all().filter(t => t.skip || skipReason(t, 90)).map(t => t.id)) });
+}
+const skipChanges = v => all().filter(t => !!t.skip !== v.sel.has(t.id) && (v.sel.has(t.id) || t.skip)).length;
+function skipsHTML(v, lib) {
+  const l = lib.filter(t => t.skip || skipReason(t, v.thr)).sort((a, b) => coll.compare(a.aa, b.aa) || byAlbum(a, b));
+  const chips = `<div class="chips"><span class="s">Considérer comme court :</span>${[60, 90, 120, 180].map(x => `<button class="chip ${x === v.thr ? 'on' : ''}" data-act="skip-thr" data-v="${x}">moins de ${x} s</button>`).join('')}</div>`;
+  const hint = `<p class="hint">Les morceaux cochés sont désactivés : ils sont sautés en lecture, en aléatoire et dans les mixes, mais restent dans ta bibliothèque. Les titres contenant « intro », « interlude », « outro » ou « skit » et les morceaux très courts sont repérés automatiquement : décoche ceux que tu veux garder.</p>`;
+  if (!l.length) return hint + chips + emptyHTML('check', 'Rien à signaler', 'Aucun interlude détecté. Essaie d\'allonger la durée ci-dessus.');
+  let html = hint + chips, last = '';
+  for (const t of l) {
+    const k = albumKey(t); if (k !== last) { last = k; html += `<div class="sect">${esc(t.aa)} <span class="s">· ${esc(t.album)}</span></div>`; }
+    const on = v.sel.has(t.id), why = skipReason(t, v.thr);
+    html += `<div class="crow" data-act="skip-toggle" data-id="${t.id}"><span class="chk ${on ? 'on' : ''}">${on ? ic('check') : ''}</span><div class="cv" data-cid="${t.id}"></div>
+      <div class="meta"><div class="t">${esc(t.title)}</div><div class="s">${esc(why || 'Désactivé à la main')}${t.dur && !why.startsWith('Court') ? ' · ' + fmt(t.dur) : ''}</div></div>
+      <span class="tag ${on ? 'del' : ''}">${on ? 'Désactivé' : 'Actif'}</span></div>`;
+  }
+  const n = skipChanges(v);
+  return html + `<div class="stickybar"><button class="pill" data-act="skip-apply" ${n ? '' : 'disabled'}>Appliquer${n ? ' (' + plural(n, 'changement') + ')' : ''}</button></div>`;
+}
+function skipToggle(id) { const v = S.view; v.sel.has(id) ? v.sel.delete(id) : v.sel.add(id); rerender(); }
+function skipThr(x) {
+  const v = S.view, cand = th => new Set(all().filter(t => skipReason(t, th)).map(t => t.id)), a = cand(v.thr), b = cand(x);
+  b.forEach(id => { if (!a.has(id)) v.sel.add(id); });
+  a.forEach(id => { if (!b.has(id) && !S.tracks.get(id).skip) v.sel.delete(id); });
+  v.thr = x; rerender();
+}
+async function skipApply() {
+  const v = S.view; let on = 0, off = 0;
+  for (const t of all()) { const want = v.sel.has(t.id); if (!!t.skip !== want && (want || t.skip)) { t.skip = want; t.u = Date.now(); want ? on++ : off++; await idbPut('tracks', t); } }
+  if (on || off) cloudDirty();
+  S.view = S.history.pop() || { t: 'settings' }; render();
+  toast(on || off ? `${on ? plural(on, 'morceau') + ' désactivé' + (on > 1 ? 's' : '') : ''}${on && off ? ' · ' : ''}${off ? plural(off, 'morceau') + ' réactivé' + (off > 1 ? 's' : '') : ''}` : 'Aucun changement', 3000);
+}
+
 async function relyrics() {
   const none = (await idbAll('lyrics')).filter(l => l.none); for (const l of none) await idbDel('lyrics', l.id);
   toast(none.length ? `${none.length} morceau${none.length > 1 ? 'x' : ''} sera${none.length > 1 ? 'ont' : ''} réessayé${none.length > 1 ? 's' : ''} à la prochaine lecture` : 'Rien à réessayer', 3000);
 }
 async function wipeAll() {
-  if (!await askConfirm('Tout supprimer ?', 'Tous les morceaux, pochettes et paroles seront effacés de cet appareil. Cette action est définitive.', 'Tout supprimer')) return;
+  if (!await askConfirm('Tout supprimer ?', 'Tous les morceaux, pochettes et paroles seront effacés de cet appareil.' + (cloudBase() ? ' Le cloud n\'est pas touché : ta bibliothèque pourra s\'y resynchroniser.' : ' Cette action est définitive.'), 'Tout supprimer')) return;
   audio.pause(); audio.removeAttribute('src'); S.queue = []; S.qi = -1; $('#mini').hidden = true; closeFull();
   for (const st of ['tracks', 'blobs', 'lyrics']) await tx(st, 'readwrite', s => s.clear());
   S.tracks.clear(); coverURLs.clear(); render(); toast('Bibliothèque vidée');
@@ -484,19 +854,33 @@ function bind() {
 
   $('#main').addEventListener('click', e => {
     const el = e.target.closest('[data-act]'); if (!el) return; const a = el.dataset.act;
-    if (a === 'play') playList(S.listIds, +el.dataset.i);
-    else if (a === 'playall') playList(S.listIds, 0);
-    else if (a === 'shuffleall') playList(S.listIds, 0, true);
+    if (a === 'play') { const sid = S.listIds[+el.dataset.i]; const ids = S.listIds.filter(id => id === sid || playable(id)); playList(ids, ids.indexOf(sid)); }
+    else if (a === 'playall') playAll(false);
+    else if (a === 'shuffleall') playAll(true);
     else if (a === 'more') { e.stopPropagation(); const t = S.tracks.get(el.dataset.id); if (t) openSheet(t); }
     else if (a === 'artist') go({ t: 'artist', key: el.dataset.key });
     else if (a === 'album') go({ t: 'album', key: el.dataset.key, title: '' });
-    else if (a === 'mix') { const m = MIXES.find(x => x.k === el.dataset.key); go({ t: 'mix', title: m.n, ids: m.f(all()).map(t => t.id) }); }
+    else if (a === 'mix') { const m = MIXES.find(x => x.k === el.dataset.key); go({ t: 'mix', title: m.n, ids: m.f(all().filter(t => !t.skip)).map(t => t.id) }); }
     else if (a === 'add') $('#file').click();
     else if (a === 'addfolder') $('#folder')?.click();
     else if (a === 'theme') setTheme(el.dataset.k);
     else if (a === 'recovers') { all().forEach(t => { if (!t.cover) { t.noCover = false; idbPut('tracks', t); } }); toast(navigator.onLine ? 'Recherche des pochettes…' : 'Pas de connexion internet', 2500, navigator.onLine ? '' : 'err'); fetchCovers(); }
     else if (a === 'relyrics') relyrics();
     else if (a === 'wipe') wipeAll();
+    else if (a === 'scan-dupes') scanDupes();
+    else if (a === 'dupe-toggle') dupeToggle(el.dataset.id);
+    else if (a === 'dupe-apply') dupeApply();
+    else if (a === 'scan-skips') scanSkips();
+    else if (a === 'skip-toggle') skipToggle(el.dataset.id);
+    else if (a === 'skip-thr') skipThr(+el.dataset.v);
+    else if (a === 'skip-apply') skipApply();
+    else if (a === 'cloud-connect') cloudConnect();
+    else if (a === 'cloud-gen') cloudGen();
+    else if (a === 'cloud-sync') cloudManualSync();
+    else if (a === 'cloud-upload') cloudUpload();
+    else if (a === 'cloud-off') cloudOff();
+    else if (a === 'sink-pick') audioOutPick();
+    else if (a === 'sink-reset') audioOutReset();
   });
   $('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') $('#sheet').hidden = true; const b = e.target.closest('[data-s]'); if (b) sheetAction(b.dataset.s); });
 
@@ -507,7 +891,7 @@ function bind() {
   $('#rep').onclick = () => { S.repeat = { off: 'all', all: 'one', one: 'off' }[S.repeat]; updateCtrl(); };
   $('#closeFull').onclick = closeFull;
   $('#lyrBtn').onclick = () => { S.showLyrics = !S.showLyrics; applyLyricsMode(); };
-  $('#favBtn').onclick = async () => { const t = cur(); if (!t) return; t.fav = !t.fav; await idbPut('tracks', t); updateCtrl(); };
+  $('#favBtn').onclick = async () => { const t = cur(); if (!t) return; t.fav = !t.fav; t.u = Date.now(); await idbPut('tracks', t); cloudDirty(); updateCtrl(); };
   $('#vol').oninput = e => audio.volume = e.target.value / 100;
   const sk = $('#seek');
   sk.addEventListener('input', () => { S.seeking = true; $('#cur').textContent = fmt(sk.value / 1000 * (audio.duration || 0)); });
@@ -544,6 +928,9 @@ function bind() {
   try { db = await openDB(); } catch (e) { document.body.innerHTML = '<p style="padding:30px">Le stockage local est indisponible (navigation privée ?).</p>'; return; }
   for (const t of await idbAll('tracks')) S.tracks.set(t.id, t);
   bind(); setTheme(curTheme(), false); render(); updateCtrl();
+  { const sk = sinkCfg(); if (sk && typeof audio.setSinkId === 'function') audio.setSinkId(sk.id).catch(() => toast('Sortie audio introuvable : sortie par défaut utilisée', 3500, 'err')); }
+  if (cloudBase()) cloudSync(false).then(() => rerender()).catch(() => { });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && cloudBase() && Date.now() - (S.cloudLast || 0) > 120000) cloudSync(false).then(() => rerender()).catch(() => { }); });
   navigator.storage?.persist?.();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
   fetchCovers();
