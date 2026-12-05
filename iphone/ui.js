@@ -89,3 +89,4 @@
   $('#lyrics').addEventListener('click', e => { if (e.target.closest('#nfArtist a')) words(false); });
   state(); mark();
 })();
+document.addEventListener('touchstart', () => {}, { passive: true });
