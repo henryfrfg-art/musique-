@@ -3534,3 +3534,170 @@ VIEWS.settings = (m, tab) => {
   if (rep) rep.insertAdjacentHTML('afterend', grow('collection', 'Ma collection', 'Ce qu’il te manque chez tes artistes, listes à télécharger', ''));
 };
 setTimeout(() => pruneNow(true), 4000);
+/* ========== BLOC 33 : synchro PC <-> iPhone par le cloud ========== */
+(() => {
+  const API = 'https://mamusique.henry-frfg.workers.dev', PHONE = !!window.__MM_PHONE;
+  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
+  const getKey = () => localStorage.getItem('mm-key') || '';
+  let DEV = lsGet('dev', null);
+  if (!DEV) { DEV = (PHONE ? 'ph' : 'pc') + Math.random().toString(36).slice(2, 8); lsSet('dev', DEV); }
+  const mod = lsGet('syncmod', {}), ser = {}, STATS = ['plays', 'hist', 'secs', 'dsecs', 'skips', 'ach'];
+  let applying = false, busy = false, timer = 0, nextAt = 0, lastSync = 0, info = '';
+  let lastAct = lsGet('lastAct', 0), lastCued = lsGet('lastCued', 0), lastNow = 0;
+  const normPL = a => (a || []).map(p => p.smart ? { ...p, tracks: [] } : p);
+  const cur = { likes: () => [...likes], playlists: () => normPL(PL), pins: () => PINS, follows: () => FOLLOWS };
+  for (const k of Object.keys(cur)) ser[k] = JSON.stringify(cur[k]());
+
+  const plan = ms => { const at = Date.now() + ms; if (timer && nextAt <= at) return; clearTimeout(timer); nextAt = at; timer = setTimeout(() => { timer = 0; sync(); }, ms); };
+  const _set = store.set;
+  store.set = (k, v) => {
+    _set(k, v);
+    if (applying) return;
+    if (k in cur) { const s = JSON.stringify(k === 'playlists' ? normPL(v) : v); if (s !== ser[k]) { ser[k] = s; mod[k] = Date.now(); lsSet('syncmod', mod); plan(4000); } }
+    else if (STATS.includes(k)) plan(60000);
+  };
+
+  const sha = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
+  async function getJ(n) {
+    const r = await fetch(`${API}/c/${n}?k=${encodeURIComponent(getKey())}&t=${Date.now()}`, { cache: 'no-store' });
+    if (r.status === 404) return null;
+    if (r.status === 401) { if (!PHONE) { localStorage.removeItem('mm-key'); lsSet('syncAsked', false); } throw new Error('mot de passe incorrect'); }
+    if (!r.ok) throw new Error('cloud ' + r.status);
+    return r.json();
+  }
+  async function putJ(n, obj) {
+    const body = JSON.stringify(obj);
+    const r = await fetch(`${API}/c/${n}?k=${encodeURIComponent(getKey())}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Amz-Content-Sha256': await sha(body) }, body });
+    if (r.status === 401) throw new Error('mot de passe incorrect');
+    if (!r.ok) throw new Error('cloud ' + r.status);
+  }
+  async function ensureKey(manual) {
+    const k = getKey(); if (k) return k;
+    if (PHONE) return '';
+    if (!manual && lsGet('syncAsked', false)) return '';
+    lsSet('syncAsked', true);
+    const v = await ask('Mot de passe du cloud (le même que sur l’iPhone), pour synchroniser likes, playlists, favoris, stats et lecture en cours.', '');
+    if (v) { localStorage.setItem('mm-key', v.trim()); return v.trim(); }
+    return '';
+  }
+
+  /* stats : fusion sans perte */
+  const canon = o => JSON.stringify(Object.keys(o || {}).sort().map(k => [k, o[k]]));
+  const hk = h => h.id + '|' + h.at;
+  const statSig = s => { s = s || {}; const h = s.hist || []; return [canon(s.plays), canon(s.secs), canon(s.dsecs), canon(s.skips), JSON.stringify([...(s.ach || [])].sort()), h.length, h[0] ? hk(h[0]) : '', h.length ? hk(h[h.length - 1]) : ''].join('#'); };
+  const statPayload = () => ({ plays, secs, dsecs, skips, ach: [...ach].sort(), hist: HIST.slice(0, 5000) });
+  const saveStats = () => { lsSet('plays', plays); lsSet('secs', secs); lsSet('dsecs', dsecs); lsSet('skips', skips); lsSet('hist', HIST.slice(0, 20000)); lsSet('ach', [...ach]); };
+  const wipeStats = () => { for (const o of [plays, secs, dsecs, skips]) for (const k of Object.keys(o)) delete o[k]; HIST = []; ach.clear(); saveStats(); };
+  function mergeStats(rs) {
+    rs = rs || {};
+    for (const [name, obj] of [['plays', plays], ['secs', secs], ['dsecs', dsecs], ['skips', skips]])
+      for (const [k, v] of Object.entries(rs[name] || {})) if ((obj[k] || 0) < v) obj[k] = v;
+    for (const a of rs.ach || []) ach.add(a);
+    const seen = new Set(HIST.map(hk)), add = (rs.hist || []).filter(h => !seen.has(hk(h)));
+    if (add.length) HIST = [...HIST, ...add].sort((a, b) => b.at - a.at || (a.id < b.id ? -1 : 1)).slice(0, 20000);
+    saveStats();
+  }
+  function applyState(k, v) {
+    if (k === 'likes') { likes.clear(); (v || []).forEach(x => likes.add(x)); lsSet('likes', [...likes]); updLike(); }
+    else if (k === 'playlists') { PL = v || []; refreshSmart(); lsSet('playlists', PL); }
+    else if (k === 'pins') { PINS = v || []; lsSet('pins', PINS); }
+    else if (k === 'follows') { FOLLOWS = v || []; lsSet('follows', FOLLOWS); }
+    ser[k] = JSON.stringify(cur[k]());
+  }
+  function refreshUI() {
+    try {
+      drawPinned(); updLike();
+      const typing = document.activeElement && document.activeElement.matches('input,textarea');
+      if (view && view.name && !typing && !document.querySelector('#modal:not([hidden])')) { const s = $('#main').scrollTop; go(view.name, view.arg, false); $('#main').scrollTop = s; }
+    } catch { }
+  }
+
+  async function sync(manual) {
+    if (busy) return;
+    if (!manual && Date.now() - lastSync < 25000) return;
+    busy = true;
+    try {
+      const key = await ensureKey(manual); if (!key) return;
+      lastSync = Date.now();
+      const remote = (await getJ('mmsync')) || {}, rd = remote.d || {}, rm = remote.mod || {};
+      let push = false, changed = false;
+      applying = true;
+      for (const k of Object.keys(cur)) {
+        const has = rd[k] !== undefined, lm = mod[k] || 0, rt = rm[k] || 0;
+        if (!has) { if (cur[k]().length) { if (!lm) mod[k] = Date.now(); push = true; } }
+        else if (rt > lm) { applyState(k, rd[k]); mod[k] = rt; changed = true; }
+        else if (lm > rt) push = true;
+      }
+      lsSet('syncmod', mod);
+      let le = lsGet('statsEpoch', 0); const re = rd.statsEpoch || 0;
+      if (re > le) { wipeStats(); le = re; lsSet('statsEpoch', le); }
+      if (re >= le) mergeStats(rd.stats);
+      const mine = statPayload();
+      if (re < le || statSig(mine) !== statSig(rd.stats)) push = true;
+      applying = false;
+      if (push) await putJ('mmsync', { v: 1, at: Date.now(), dev: DEV, mod, d: { likes: cur.likes(), playlists: cur.playlists(), pins: cur.pins(), follows: cur.follows(), stats: mine, statsEpoch: le } });
+      info = 'Dernière synchro à ' + new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+      if (changed) refreshUI();
+    } catch (e) { info = 'Erreur de synchro : ' + (e && e.message ? e.message : e); if (manual) toast(info); }
+    finally { applying = false; busy = false; }
+  }
+
+  /* lecture en cours */
+  const nowObj = () => { const t = P.queue[P.i]; return t ? { id: t.id, pos: audio.currentTime || 0, playing: !audio.paused, at: Date.now(), dev: DEV, list: P.queue.slice(P.i, P.i + 150).map(x => x.id) } : null; };
+  async function pushNow(force) {
+    if (!getKey()) return; const n = nowObj(); if (!n) return;
+    if (!force && Date.now() - lastNow < 15000) return;
+    lastNow = Date.now();
+    try { await putJ('mmnow', n); } catch { }
+  }
+  function cue(n) {
+    const q = (n.list || [n.id]).map(id => L.byId.get(id)).filter(Boolean), t = L.byId.get(n.id);
+    if (!t || !q.length) return;
+    lastCued = n.at; lsSet('lastCued', lastCued);
+    const pos = (n.pos || 0) + (n.playing && Date.now() - n.at < 40000 ? (Date.now() - n.at) / 1000 : 0);
+    P.queue = q; P.base = q.slice(); P.i = Math.max(0, q.indexOf(t)); P.added = 0; P.albumMode = false; P.counted = false;
+    audio.src = src(MUS + t.file);
+    audio.addEventListener('loadedmetadata', () => { audio.currentTime = Math.min(pos, Math.max(0, (audio.duration || 1e9) - 1)); }, { once: true });
+    showNow(t); loadLyrics(t); markPlaying(); drawQueue();
+    store.set('last', { id: t.id, list: q.map(x => x.id) }); store.set('lastPos', pos);
+    toast('Reprise de « ' + t.title + ' » à ' + fmt(pos));
+  }
+  async function pullNow() {
+    if (!PHONE || !getKey()) return;
+    try {
+      const n = await getJ('mmnow');
+      if (!n || !n.id || n.dev === DEV || !audio.paused || n.at <= lastAct || n.at <= lastCued) return;
+      cue(n);
+    } catch { }
+  }
+  ['play', 'pause', 'seeked'].forEach(ev => audio.addEventListener(ev, () => {
+    if (ev === 'seeked' && audio.paused) return;
+    if (ev !== 'seeked') { lastAct = Date.now(); lsSet('lastAct', lastAct); }
+    pushNow(true);
+  }));
+  setInterval(() => { if (!audio.paused) pushNow(false); }, 20000);
+
+  const ready = () => new Promise(r => { const t = setInterval(() => { if (L.tracks && L.tracks.length) { clearInterval(t); r(); } }, 500); });
+  ready().then(async () => {
+    await pullNow();
+    setTimeout(() => sync(), PHONE ? 500 : 15000);
+    setInterval(() => sync(), 180000);
+  });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && L.tracks && L.tracks.length) { pullNow(); sync(); } });
+
+  /* remise a zero des stats : propagee aux deux appareils */
+  const _rs = window.resetStats;
+  if (typeof _rs === 'function') window.resetStats = async function () { const n = HIST.length; await _rs(); if (n && !HIST.length) { lsSet('statsEpoch', Date.now()); plan(2000); } };
+
+  window.mmSync = sync; window.mmSyncInfo = () => info;
+  const _s = VIEWS.settings;
+  VIEWS.settings = (m, tab) => {
+    _s(m, tab);
+    if (tab !== 'cloud') return;
+    const pn = m.querySelector('.spanel'); if (!pn) return;
+    pn.insertAdjacentHTML('beforeend', `<h2>Synchro avec l’iPhone</h2>${lrow('Likes, playlists, favoris, stats, lecture en cours', '<span id="syncInfo">' + esc(info) + '</span>', '<button class="btn sm" id="syncNow">Synchroniser</button><button class="btn sm alt" id="syncKey">Mot de passe…</button>')}`);
+    $('#syncNow').onclick = async () => { await sync(true); $('#syncInfo').textContent = info; };
+    $('#syncKey').onclick = async () => { const v = await ask('Mot de passe du cloud', getKey()); if (v) { localStorage.setItem('mm-key', v.trim()); toast('Mot de passe enregistré'); } };
+  };
+})();

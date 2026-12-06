@@ -33,6 +33,7 @@
     return new Response(JSON.stringify(data));
   };
 
+  window.__MM_PHONE = true;
   window.__TAURI__ = {
     core: { convertFileSrc: convert, invoke: cmd => cmd === 'prune_library' ? Promise.resolve(0) : Promise.reject(new Error('Disponible sur le PC')) },
     event: { listen: () => Promise.resolve(() => {}) }

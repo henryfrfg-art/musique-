@@ -109,3 +109,72 @@ document.addEventListener('touchstart', () => {}, { passive: true });
   $('#audio').addEventListener('loadstart', preload);
   preload();
 })();
+;(() => { /* V4 */
+  VIEWS.lib = m => {
+    const favs = [
+      ...PL.filter(p => p.pinned).map(p => `<div class="card" data-pl="${p.id}">${plCover(p)}<div class="t1">${esc(p.name)}</div></div>`),
+      ...PINS.map(q => {
+        if (q.t === 'artist') { const x = L.artistMap.get(q.k); return x ? `<div class="card art" data-artist="${esc(q.k)}">${avatar(x)}<div class="t1">${esc(x.name)}</div></div>` : ''; }
+        const a = L.albumMap.get(q.k); return a ? `<div class="card" data-album="${esc(q.k)}"><img src="${a.coverUrl}" alt=""><div class="t1">${esc(a.title)}</div></div>` : '';
+      })
+    ].join('');
+    m.innerHTML = head('Bibliothèque', '') + `<div class="spanel">${[['songs', 'Morceaux'], ['albums', 'Albums'], ['artists', 'Artistes'], ['playlists', 'Playlists'], ['likes', 'Titres likés'], ['stats', 'Stats']].map(([v, l]) => grow(v, l, '', '')).join('')}</div>` + (favs ? `<h2>Mes favoris</h2><div class="grid favs">${favs}</div>` : '');
+  };
+
+  /* Barre de progression glissable */
+  $('#mSeek').insertAdjacentHTML('afterend', '<div id="sk"><div class="skT"><i></i><b></b></div></div>');
+  const sk = $('#sk'), fill = sk.querySelector('i'), knob = sk.querySelector('b'), au = $('#audio');
+  let drag = false;
+  const show = p => { fill.style.width = p * 100 + '%'; knob.style.left = p * 100 + '%'; };
+  const at = e => { const r = sk.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+  sk.addEventListener('pointerdown', e => { if (!au.duration) return; drag = true; sk.setPointerCapture(e.pointerId); sk.classList.add('on'); const p = at(e); show(p); $('#mCur').textContent = fmt(p * au.duration); });
+  sk.addEventListener('pointermove', e => { if (!drag) return; const p = at(e); show(p); $('#mCur').textContent = fmt(p * au.duration); });
+  sk.addEventListener('pointerup', e => { if (!drag) return; drag = false; sk.classList.remove('on'); au.currentTime = at(e) * au.duration; });
+  sk.addEventListener('pointercancel', () => { drag = false; sk.classList.remove('on'); });
+  ['timeupdate', 'seeked', 'loadedmetadata'].forEach(ev => au.addEventListener(ev, () => { if (!drag && au.duration) show(au.currentTime / au.duration); }));
+  au.addEventListener('timeupdate', () => { if (drag) $('#mCur').textContent = fmt(parseFloat(knob.style.left) / 100 * au.duration); });
+
+  /* Retour par swipe depuis le bord gauche */
+  const m = $('#main');
+  let sx = 0, sy = 0, dx = 0, mode = 0, t0 = 0, ok = false;
+  const free = () => hist.length && $('#lyrics').hidden && $('#queue').hidden && $('#focus').hidden && $('#modal').hidden;
+  function slideBack() {
+    m.style.transition = 'transform .2s cubic-bezier(.3,.7,.3,1)'; m.style.transform = 'translateX(100%)';
+    setTimeout(() => {
+      m.classList.add('nb'); back();
+      m.style.transition = 'none'; m.style.transform = 'translateX(-22%)';
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        m.style.transition = 'transform .28s cubic-bezier(.2,.85,.25,1)'; m.style.transform = '';
+        setTimeout(() => m.classList.remove('nb'), 320);
+      }));
+    }, 190);
+  }
+  const snap = () => { m.style.transition = 'transform .2s cubic-bezier(.2,.85,.25,1)'; m.style.transform = ''; };
+  document.addEventListener('touchstart', e => { const t = e.touches[0]; sx = t.clientX; sy = t.clientY; dx = 0; mode = 0; t0 = Date.now(); ok = sx < 32 && !!free(); }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (!ok) return;
+    const t = e.touches[0]; dx = t.clientX - sx; const dy = t.clientY - sy;
+    if (!mode) { if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.5) mode = 1; else if (Math.abs(dy) > 10) { ok = false; return; } else return; }
+    e.preventDefault(); m.style.transition = 'none'; m.style.transform = `translateX(${Math.max(0, dx)}px)`;
+  }, { passive: false });
+  document.addEventListener('touchend', () => {
+    if (!ok || mode !== 1) return; ok = false;
+    (dx > 90 || (dx > 40 && dx / (Date.now() - t0) > 0.5)) ? slideBack() : snap();
+  });
+  document.addEventListener('touchcancel', () => { if (ok && mode === 1) snap(); ok = false; });
+  m.addEventListener('click', e => { if (e.target.closest('.back') && hist.length) { e.stopImmediatePropagation(); slideBack(); } }, true);
+
+  /* Swipe vers le bas pour fermer l'écran En cours */
+  const ly = $('#lyrics'); let y0 = 0, x0 = 0, lok = false;
+  ly.addEventListener('touchstart', e => { const t = e.touches[0]; y0 = t.clientY; x0 = t.clientX; lok = !e.target.closest('#sk,#lyrBody,#cardBar,input,button'); }, { passive: true });
+  ly.addEventListener('touchend', e => { if (!lok) return; lok = false; const t = e.changedTouches[0]; if (t.clientY - y0 > 110 && Math.abs(t.clientX - x0) < 80) toggleLyrics(false); }, { passive: true });
+})();
+;(() => {
+  const _ps = VIEWS.settings;
+  VIEWS.settings = m => {
+    _ps(m);
+    const pn = m.querySelector('.spanel'); if (!pn) return;
+    pn.insertAdjacentHTML('beforeend', lrow('Synchro avec le PC', 'Likes, playlists, favoris, stats et lecture en cours', '<button class="btn sm" id="mSync">Synchroniser</button>'));
+    $('#mSync').onclick = async () => { await window.mmSync(true); toast(window.mmSyncInfo()); };
+  };
+})();
