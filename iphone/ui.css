@@ -100,3 +100,27 @@ h2,.shelf h2{font-size:21px;letter-spacing:-.01em}
 .icon:active{transform:scale(.82)!important}
 #tabs button:active svg{transform:scale(.8)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* STYLE V3 */
+#tabs button{height:58px!important;font-size:11px!important;gap:4px}
+#tabs svg{width:29px;height:29px}
+#player{bottom:calc(var(--sb) + 68px)!important}
+#main{padding-bottom:calc(var(--sb) + 155px)!important}
+#nf .mCtr .icon.big{background:#fff;color:#000}
+#nf .mCtr .icon.big svg{width:34px;height:34px}
+#nf .mCtr .icon svg{width:32px;height:32px}
+#nf .mCtr #mShuf svg,#nf .mCtr #mRep svg{width:23px;height:23px}
+#nfCover{width:min(86vw,42vh)!important;margin:0 0 22px!important;border-radius:12px}
+.mHead{display:flex;align-items:center;gap:12px;width:100%;text-align:left}
+.mHead>div{flex:1;min-width:0}
+.mHead .nfT,.mHead .nfA{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mHead #nfLike{width:44px;height:44px;flex:none}
+.mHead #nfLike svg{width:28px;height:28px}
+#mSeek{margin-top:18px!important}
+.mCtr{margin-top:10px}
+#nf .mOpts{width:100%;justify-content:space-around;margin-top:18px}
+#nf .mOpts .chip{display:flex!important;flex-direction:column;align-items:center;gap:5px;min-width:90px;background:none;border:0;color:#ffffffaa;font-size:11px}
+#nf .mOpts .chip.on{background:none;color:var(--accent)}
+#nf .mOpts svg{width:25px;height:25px}
+#lyrics:not(.words) #nf .nfBtns{display:none!important}
+#lyrics.words #nf .nfBtns{display:flex!important}
+#lyrics #cardBar{top:calc(var(--st) + 50px);bottom:auto}

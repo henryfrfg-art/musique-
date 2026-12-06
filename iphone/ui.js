@@ -90,3 +90,22 @@
   state(); mark();
 })();
 document.addEventListener('touchstart', () => {}, { passive: true });
+
+;(() => {
+  $('#nfTitle').insertAdjacentHTML('beforebegin', '<div class="mHead"><div></div></div>');
+  const h = $('.mHead');
+  h.firstChild.append($('#nfTitle'), $('#nfArtist'));
+  h.append($('#nfLike'));
+  $('.mOpts').after($('.nfBtns'));
+  $('#mLyr').innerHTML = ic('lyrics') + '<span>Paroles</span>';
+  $('#mFocus').innerHTML = ic('focus') + '<span>Concentration</span>';
+  $('#mQueue').innerHTML = ic('queue') + '<span>File</span>';
+  const kept = new Map();
+  const preload = () => [1, 2, -1].forEach(n => {
+    const url = P.queue[P.i + n]?.coverUrl;
+    if (url && !kept.has(url)) { const im = new Image(); im.src = url; kept.set(url, im); }
+    if (kept.size > 30) kept.delete(kept.keys().next().value);
+  });
+  $('#audio').addEventListener('loadstart', preload);
+  preload();
+})();
