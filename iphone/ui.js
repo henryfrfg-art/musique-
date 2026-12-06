@@ -69,10 +69,10 @@
   };
 
   /* Barre d'onglets */
-  const TABS = [['home', 'home', 'Accueil'], ['lib', 'note', 'Bibliothèque'], ['search', 'search', 'Recherche'], ['settings', 'gear', 'Réglages']];
+  const TABS = [['home', 'home', 'Accueil'], ['lib', 'note', 'Bibliothèque'], ['songs', 'list', 'Morceaux'], ['search', 'search', 'Recherche'], ['settings', 'gear', 'Réglages']];
   document.body.insertAdjacentHTML('beforeend', `<nav id="tabs">${TABS.map(([k, i, l]) => `<button data-t="${k}">${ic(i)}<span>${l}</span></button>`).join('')}</nav>`);
   const mark = () => {
-    const n = view.name, t = ['home', 'history'].includes(n) ? 'home' : n === 'search' ? 'search' : ['settings', 'themes'].includes(n) ? 'settings' : 'lib';
+    const n = view.name, t = ['home', 'history'].includes(n) ? 'home' : n === 'search' ? 'search' : n === 'songs' ? 'songs' : ['settings', 'themes'].includes(n) ? 'settings' : 'lib';
     $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
     document.body.classList.toggle('ms', n === 'search');
     const m = $('#main');

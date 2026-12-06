@@ -3690,7 +3690,7 @@ setTimeout(() => pruneNow(true), 4000);
   const _rs = window.resetStats;
   if (typeof _rs === 'function') window.resetStats = async function () { const n = HIST.length; await _rs(); if (n && !HIST.length) { lsSet('statsEpoch', Date.now()); plan(2000); } };
 
-  window.mmSync = sync; window.mmSyncInfo = () => info;
+  window.mmSync = sync; window.mmPull = pullNow; window.mmSyncInfo = () => info;
   const _s = VIEWS.settings;
   VIEWS.settings = (m, tab) => {
     _s(m, tab);
@@ -3700,4 +3700,60 @@ setTimeout(() => pruneNow(true), 4000);
     $('#syncNow').onclick = async () => { await sync(true); $('#syncInfo').textContent = info; };
     $('#syncKey').onclick = async () => { const v = await ask('Mot de passe du cloud', getKey()); if (v) { localStorage.setItem('mm-key', v.trim()); toast('Mot de passe enregistré'); } };
   };
+})();
+/* ========== BLOC 34 : envoi cloud automatique, suivi du cloud sur iPhone ========== */
+(() => {
+  const API = 'https://mamusique.henry-frfg.workers.dev', PHONE = !!window.__MM_PHONE;
+  if (!('cloudAuto' in CFG)) CFG.cloudAuto = true;
+  const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { } };
+
+  if (!PHONE) {
+    let lastTry = lsGet('cloudTryCount', -1), lastRun = 0;
+    const autoCloud = async () => {
+      if (!CFG.cloudAuto || indexing || !document.hasFocus() || Date.now() - lastRun < 600000) return;
+      if (!L.all || !L.all.length) return;
+      let pr = null;
+      try { const r = await fetch(src(LIB + 'progress.json'), { cache: 'no-store' }); if (r.ok) pr = await r.json(); } catch { }
+      if (pr && !pr.done && Date.now() - pr.at < 120000) return;
+      await cloudStatusLoad();
+      const active = L.all.filter(t => !t.hidden && !t.trashed && !t.dup).length;
+      const onCloud = CLOUDST && CLOUDST.at ? CLOUDST.sons : 0;
+      if (active > onCloud && active !== lastTry) {
+        lastTry = active; lsSet('cloudTryCount', active); lastRun = Date.now();
+        toast('Envoi automatique des nouveaux sons vers le cloud…');
+        runCloud('sync', true);
+      }
+    };
+    setTimeout(autoCloud, 60000); setInterval(autoCloud, 120000);
+    addEventListener('focus', () => setTimeout(autoCloud, 5000));
+    const _s = VIEWS.settings;
+    VIEWS.settings = (m, tab) => {
+      _s(m, tab);
+      if (tab !== 'cloud') return;
+      const st = m.querySelector('#cloudStateTxt');
+      if (st) st.closest('.setrow').insertAdjacentHTML('afterend', trow('cloudAuto', 'Envoi automatique des nouveaux sons', 'Part tout seul quand l’appli est au premier plan, pour ne pas ralentir tes jeux'));
+    };
+  } else {
+    let sig = '';
+    const key = () => localStorage.getItem('mm-key') || '';
+    const libCheck = async () => {
+      if (document.visibilityState !== 'visible' || !key()) return;
+      try {
+        const r = await fetch(`${API}/library.json?k=${encodeURIComponent(key())}`, { method: 'HEAD', cache: 'no-store' });
+        if (!r.ok) return;
+        const s = (r.headers.get('ETag') || '') + '|' + (r.headers.get('Content-Length') || '');
+        if (!sig) { sig = s; return; }
+        if (s === sig) return;
+        sig = s;
+        const typing = document.activeElement && document.activeElement.matches('input,textarea');
+        await loadLibrary();
+        if (!typing && view && view.name) { const sc = $('#main').scrollTop; go(view.name, view.arg, false); $('#main').scrollTop = sc; }
+        toast('Bibliothèque mise à jour');
+      } catch { }
+    };
+    setTimeout(libCheck, 3000); setInterval(libCheck, 300000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') libCheck(); });
+    setInterval(() => { if (document.visibilityState === 'visible' && audio.paused && window.mmPull) window.mmPull(); }, 90000);
+  }
 })();

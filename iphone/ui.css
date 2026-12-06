@@ -145,3 +145,4 @@ h2,.shelf h2{font-size:21px;letter-spacing:-.01em}
 #fPop .mt{margin-top:12px;color:#ffffffaa}
 #focus .fset{position:absolute!important;top:calc(var(--st) + 8px)!important;right:64px!important;z-index:5;height:40px;color:#fff}
 #main.nb>*{animation:none!important}
+#tabs button{font-size:10.5px!important;padding:0 1px;white-space:nowrap}
