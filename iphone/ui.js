@@ -178,3 +178,46 @@ document.addEventListener('touchstart', () => {}, { passive: true });
     $('#mSync').onclick = async () => { await window.mmSync(true); toast(window.mmSyncInfo()); };
   };
 })();
+;(() => { /* V6 */
+  const au = $('#audio');
+  const old = $('#tabs'); if (old) old.remove();
+  const TB = [['home', 'home', 'Accueil'], ['lib', 'note', 'Bibliothèque'], ['songs', 'list', 'Morceaux'], ['search', 'search', 'Recherche'], ['settings', 'gear', 'Réglages']];
+  document.body.insertAdjacentHTML('beforeend', `<nav id="tabs"><i id="tabPill"></i>${TB.map(([k, i, l]) => `<button data-t="${k}">${ic(i)}<span>${l}</span></button>`).join('')}</nav>`);
+  const ROOT = TB.map(x => x[0]);
+  const tabOf = n => ['home', 'history'].includes(n) ? 'home' : n === 'search' ? 'search' : n === 'songs' ? 'songs' : ['settings', 'themes', 'eq', 'repair', 'cloud', 'collection'].includes(n) ? 'settings' : 'lib';
+  const paintTabs = () => {
+    const t = tabOf(view.name);
+    $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+    document.body.classList.toggle('ms', view.name === 'search');
+    const b = $('#tabs button.on'), p = $('#tabPill');
+    if (b && p) { p.style.width = b.offsetWidth + 'px'; p.style.transform = `translateX(${b.offsetLeft}px)`; }
+    if (view.name === 'songs') { const bk = $('#main .back'); if (bk) bk.remove(); }
+  };
+  const g1 = go;
+  go = (name, arg, push) => {
+    const fwd = push !== false && view.name && !ROOT.includes(name);
+    g1(name, arg, push); paintTabs();
+    if (fwd) { const m = $('#main'); m.classList.remove('fwd'); void m.offsetWidth; m.classList.add('fwd'); setTimeout(() => m.classList.remove('fwd'), 420); }
+  };
+  $('#tabs').addEventListener('click', e => {
+    const b = e.target.closest('[data-t]'); if (!b) return;
+    toggleLyrics(false); toggleQueue(false); hist = [];
+    go(b.dataset.t, null, false);
+    if (b.dataset.t === 'search') { $('#gq').value = ''; $('#gq').focus(); }
+  });
+  addEventListener('resize', paintTabs);
+
+  /* mini-lecteur : progression + gestes */
+  const pl = $('#player');
+  pl.insertAdjacentHTML('beforeend', '<div id="mpg"><i></i></div>');
+  const bar = $('#mpg i');
+  ['timeupdate', 'loadedmetadata', 'seeked'].forEach(ev => au.addEventListener(ev, () => { if (au.duration) bar.style.transform = `scaleX(${au.currentTime / au.duration})`; }));
+  let px = 0, py = 0;
+  pl.addEventListener('touchstart', e => { const t = e.touches[0]; px = t.clientX; py = t.clientY; }, { passive: true });
+  pl.addEventListener('touchend', e => {
+    const t = e.changedTouches[0], dx = t.clientX - px, dy = t.clientY - py;
+    if (dy < -40 && Math.abs(dy) > Math.abs(dx) * 1.5) toggleLyrics(true);
+    else if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) { dx < 0 ? next(false) : prev(); }
+  }, { passive: true });
+  requestAnimationFrame(paintTabs);
+})();

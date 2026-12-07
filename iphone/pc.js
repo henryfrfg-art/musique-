@@ -3757,3 +3757,33 @@ setTimeout(() => pruneNow(true), 4000);
     setInterval(() => { if (document.visibilityState === 'visible' && audio.paused && window.mmPull) window.mmPull(); }, 90000);
   }
 })();
+/* ========== BLOC 35 : une ecoute ne compte qu'apres 30 s reellement ecoutees ========== */
+(() => {
+  const LISTEN = { id: null, sec: 0, ok: false, last: null };
+  const need = () => Math.min(30, Math.max(5, (audio.duration || 60) * 0.9));
+  const _count = countPlay;
+  countPlay = t => { if (LISTEN.id === t.id && LISTEN.ok) _count(t); };
+  trackTime = () => { };
+  let dirty = 0;
+  const bump = dt => {
+    const now = new Date(), mk = ym(now), dk = ymd(now);
+    secs[mk] = (secs[mk] || 0) + dt; dsecs[dk] = (dsecs[dk] || 0) + dt; dirty += dt;
+    if (dirty > 15) {
+      dirty = 0; store.set('secs', secs);
+      const ks = Object.keys(dsecs).sort(); while (ks.length > 420) delete dsecs[ks.shift()];
+      store.set('dsecs', dsecs);
+      if (achInit) checkAch(); else { achInit = true; checkAch(true); }
+    }
+  };
+  audio.addEventListener('loadstart', () => { LISTEN.id = null; LISTEN.sec = 0; LISTEN.ok = false; LISTEN.last = null; });
+  audio.addEventListener('timeupdate', () => {
+    const t = P.queue[P.i]; if (!t) return;
+    const c = audio.currentTime;
+    if (LISTEN.id !== t.id) { LISTEN.id = t.id; LISTEN.sec = 0; LISTEN.ok = false; LISTEN.last = c; return; }
+    const dt = (c - LISTEN.last) / (audio.playbackRate || 1); LISTEN.last = c;
+    if (audio.paused || dt <= 0 || dt > 2) return;
+    LISTEN.sec += dt;
+    if (!LISTEN.ok) { if (LISTEN.sec >= need()) { LISTEN.ok = true; bump(LISTEN.sec); } }
+    else bump(dt);
+  });
+})();
