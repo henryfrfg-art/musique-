@@ -58,7 +58,7 @@
       localStorage.setItem('cfg', JSON.stringify(cfg));
       localStorage.setItem('lastScan', String(Date.now()));
       localStorage.setItem('vol', '1');
-      await load('pc.js?v=202612071402'); await load('ui.js?v=202612071402');
+      await load('pc.js?v=202612080117'); await load('ui.js?v=202612080117');
       box.remove();
     } catch (e) { login(e.message || 'Connexion impossible'); }
   }

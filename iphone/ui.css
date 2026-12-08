@@ -205,3 +205,38 @@ body:has(#menu:not([hidden]))::after{content:"";position:fixed;inset:0;backgroun
 .srow>.card:nth-child(11){animation-delay:495ms}
 .list>.row:nth-child(12){animation-delay:288ms}
 .srow>.card:nth-child(12){animation-delay:540ms}
+
+/* STYLE V7 */
+#lyrics:not([hidden]){animation:playerIn .46s cubic-bezier(.16,1,.3,1)!important}
+#lyrics.closing:not([hidden]){animation:playerOut .3s cubic-bezier(.5,0,.9,.4) forwards!important}
+@keyframes playerIn{from{transform:translateY(100%) scale(.94);border-radius:32px 32px 0 0}to{transform:none;border-radius:0}}
+@keyframes playerOut{to{transform:translateY(100%) scale(.94);border-radius:32px 32px 0 0;opacity:.92}}
+@keyframes rise2{from{opacity:0;transform:translateY(18px)}}
+#lyrics.intro #nf>*{animation:rise2 .5s var(--ease) backwards}
+#nfCover.pop{animation:coverSwap .5s var(--spring)}
+@keyframes coverSwap{from{transform:scale(.86);opacity:.4}}
+.txtin{animation:txtIn .35s var(--ease)}
+@keyframes txtIn{from{opacity:0;transform:translateY(8px)}}
+#queue:not([hidden]){animation:sheet .34s var(--ease)!important}
+#queue.closing:not([hidden]){animation:queueOut .26s cubic-bezier(.5,0,.9,.4) forwards!important}
+@keyframes queueOut{to{transform:translateY(100%)}}
+#focus:not([hidden]){animation:focusIn .4s var(--ease)!important}
+#focus.closing{animation:focusOut .28s ease forwards!important}
+@keyframes focusIn{from{opacity:0;transform:scale(.96)}}
+@keyframes focusOut{to{opacity:0;transform:scale(1.04)}}
+#main.trR{animation:slideR .34s var(--ease)}
+#main.trL{animation:slideL .34s var(--ease)}
+#main.trR>*,#main.trL>*{animation:none!important}
+@keyframes slideR{from{transform:translateX(32px);opacity:.3}}
+@keyframes slideL{from{transform:translateX(-32px);opacity:.3}}
+#player{transition:transform .15s var(--ease)}
+#player:active{transform:scale(.98)}
+.row .thumb{box-shadow:none}
+#lyrics.intro #nf>*:nth-child(1){animation-delay:50ms}
+#lyrics.intro #nf>*:nth-child(2){animation-delay:100ms}
+#lyrics.intro #nf>*:nth-child(3){animation-delay:150ms}
+#lyrics.intro #nf>*:nth-child(4){animation-delay:200ms}
+#lyrics.intro #nf>*:nth-child(5){animation-delay:250ms}
+#lyrics.intro #nf>*:nth-child(6){animation-delay:300ms}
+#lyrics.intro #nf>*:nth-child(7){animation-delay:350ms}
+#lyrics.intro #nf>*:nth-child(8){animation-delay:400ms}

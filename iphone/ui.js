@@ -221,3 +221,92 @@ document.addEventListener('touchstart', () => {}, { passive: true });
   }, { passive: true });
   requestAnimationFrame(paintTabs);
 })();
+;(() => { /* V7 */
+  let lastErr = 0;
+  const showErr = m => { if (Date.now() - lastErr < 5000) return; lastErr = Date.now(); try { toast('Erreur : ' + String(m).slice(0, 90)); } catch { } };
+  addEventListener('error', e => showErr(e.message));
+  addEventListener('unhandledrejection', e => showErr((e.reason && e.reason.message) || e.reason));
+
+  /* Morceaux : la liste s'affiche par paquets */
+  VIEWS.songs = m => {
+    m.innerHTML = head('Morceaux', '', `<input id="q" type="search" placeholder="Rechercher un titre, un artiste, un album…" autocomplete="off"><select id="sort">${opts({ title: 'Titre A-Z', artist: 'Artiste', added: 'Ajouts récents', year: 'Année', plays: 'Plus écoutés' }, CFG.sort)}</select>${playBtns}`) + '<div id="list" class="list"></div>';
+    const box = $('#list'); let shown = 0;
+    const more = () => {
+      if (shown >= view.list.length) return;
+      box.insertAdjacentHTML('beforeend', view.list.slice(shown, shown + 60).map((t, i) => rowHTML(t, shown + i)).join(''));
+      shown += 60; markPlaying();
+    };
+    const fill = () => { let n = 0; while (shown < view.list.length && n++ < 8 && m.scrollHeight - m.scrollTop - m.clientHeight < 900) more(); };
+    const draw = () => {
+      const q = norm($('#q').value).split(/\s+/).filter(Boolean);
+      view.list = L.tracks.filter(t => q.every(w => t.n.includes(w))).sort(sorters[CFG.sort]);
+      $('#cnt').textContent = view.list.length + ' titres';
+      box.innerHTML = ''; shown = 0; m.scrollTop = 0; more(); fill();
+    };
+    $('#q').oninput = draw;
+    $('#sort').onchange = e => { CFG.sort = e.target.value; saveCfg(); draw(); };
+    if (m._sc) m.removeEventListener('scroll', m._sc);
+    m._sc = () => { if (view.name === 'songs') fill(); };
+    m.addEventListener('scroll', m._sc, { passive: true });
+    draw();
+  };
+
+  /* ouverture / fermeture animees des ecrans plein ecran */
+  const timers = new WeakMap();
+  const wrapClose = (name, sel, ms, onOpen) => {
+    const orig = window[name];
+    window[name] = force => {
+      const el = $(sel); if (!el) return orig(force);
+      const opening = force === undefined ? el.hidden : !!force;
+      clearTimeout(timers.get(el));
+      if (!opening && !el.hidden) {
+        if (el.classList.contains('closing')) return;
+        el.classList.add('closing');
+        timers.set(el, setTimeout(() => { el.classList.remove('closing'); el.style.transform = ''; el.style.transition = ''; el.style.borderRadius = ''; orig(false); }, ms));
+      } else {
+        el.classList.remove('closing'); el.style.transform = ''; el.style.borderRadius = '';
+        orig(force);
+        if (opening && onOpen) onOpen(el);
+      }
+    };
+  };
+  wrapClose('toggleLyrics', '#lyrics', 300, el => { el.classList.add('intro'); setTimeout(() => el.classList.remove('intro'), 900); });
+  wrapClose('toggleQueue', '#queue', 260);
+  wrapClose('toggleFocus', '#focus', 280);
+
+  /* le lecteur plein ecran suit le doigt quand on le glisse vers le bas */
+  const ly = $('#lyrics'); let y0 = 0, x0 = 0, drag = 0, ok = false, t0 = 0;
+  ly.addEventListener('touchstart', e => { const t = e.touches[0]; y0 = t.clientY; x0 = t.clientX; drag = 0; t0 = Date.now(); ok = !e.target.closest('#sk,#lyrBody,#cardBar,input,.mCtr,.mOpts'); }, { passive: true });
+  ly.addEventListener('touchmove', e => {
+    if (!ok || ly.classList.contains('closing')) return;
+    const t = e.touches[0], dy = t.clientY - y0, dx = t.clientX - x0;
+    if (!drag) { if (dy > 12 && dy > Math.abs(dx) * 1.4) drag = 1; else if (Math.abs(dx) > 14 || dy < -10) { ok = false; return; } else return; }
+    const r = Math.min(dy / 3, 32);
+    ly.style.transition = 'none'; ly.style.transform = `translateY(${Math.max(0, dy)}px) scale(${1 - Math.min(dy, 400) / 4000})`; ly.style.borderRadius = `${r}px ${r}px 0 0`;
+  }, { passive: true });
+  ly.addEventListener('touchend', e => {
+    if (drag !== 1) return; drag = 0; ok = false;
+    const dy = e.changedTouches[0].clientY - y0;
+    if (dy > 140 || (dy > 60 && dy / (Date.now() - t0) > 0.6)) toggleLyrics(false);
+    else { ly.style.transition = 'transform .3s var(--spring),border-radius .3s'; ly.style.transform = ''; ly.style.borderRadius = ''; setTimeout(() => { ly.style.transition = ''; }, 320); }
+  });
+
+  /* changement d'onglet : la page glisse */
+  const ORDER = ['home', 'lib', 'songs', 'search', 'settings'];
+  const tab2 = n => ['home', 'history'].includes(n) ? 'home' : n === 'search' ? 'search' : n === 'songs' ? 'songs' : ['settings', 'themes', 'eq', 'repair', 'cloud', 'collection'].includes(n) ? 'settings' : 'lib';
+  const g2 = go;
+  go = (name, arg, push) => {
+    const prev = view.name, a = ORDER.indexOf(tab2(prev)), b = ORDER.indexOf(tab2(name));
+    g2(name, arg, push);
+    if (prev && push === false && ORDER.includes(name) && a !== b) {
+      const m = $('#main'); m.classList.remove('trR', 'trL'); void m.offsetWidth; m.classList.add(b > a ? 'trR' : 'trL');
+      setTimeout(() => m.classList.remove('trR', 'trL'), 380);
+    }
+  };
+
+  /* changement de morceau : pochette et titre s'animent */
+  $('#audio').addEventListener('loadstart', () => {
+    popEl($('#nfCover'));
+    ['#npTitle', '#npArtist', '#nfTitle', '#nfArtist'].forEach(s => { const e = $(s); if (e) { e.classList.remove('txtin'); void e.offsetWidth; e.classList.add('txtin'); } });
+  });
+})();
