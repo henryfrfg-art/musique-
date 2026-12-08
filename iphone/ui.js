@@ -310,3 +310,66 @@ document.addEventListener('touchstart', () => {}, { passive: true });
     ['#npTitle', '#npArtist', '#nfTitle', '#nfArtist'].forEach(s => { const e = $(s); if (e) { e.classList.remove('txtin'); void e.offsetWidth; e.classList.add('txtin'); } });
   });
 })();
+;(() => { /* V8 */
+  /* recherche : la barre est prete avant l'affichage */
+  const g3 = go;
+  go = (name, arg, push) => { document.body.classList.toggle('ms', name === 'search'); g3(name, arg, push); };
+
+  /* accueil : raccourcis au choix */
+  const tile = (title, img, i) => `<div class="qt" data-h="${i}">${img}<span>${esc(title)}</span><button class="pbtn sm" data-hp="${i}" title="Lire">${ic('play')}</button></div>`;
+  const favTiles = () => {
+    const out = [];
+    PL.filter(p => p.pinned).forEach(p => { const i = HA.push({ target: ['playlist', p.id], play: () => p.tracks.map(id => L.byId.get(id)).filter(Boolean) }) - 1; out.push(tile(p.name, plCover(p), i)); });
+    (Array.isArray(PINS) ? PINS : []).forEach(q => {
+      if (q.t === 'artist') { const x = L.artistMap.get(q.k); if (!x) return; const i = HA.push({ target: ['artist', x.key], play: () => smartShuffle(x.tracks) }) - 1; out.push(tile(x.name, `<div class="qav">${avatar(x)}</div>`, i)); }
+      else if (q.t === 'album') { const a = L.albumMap.get(q.k); if (!a) return; const i = HA.push({ target: ['album', a.key], play: () => a.tracks, ordered: true }) - 1; out.push(tile(a.title, `<img src="${a.coverUrl}" alt="">`, i)); }
+    });
+    return out.join('');
+  };
+  const _hm = VIEWS.home;
+  VIEWS.home = (m, a) => {
+    _hm(m, a);
+    const w = m.querySelector('#wrapBan'); if (w) w.remove();
+    m.querySelectorAll('.shelf').forEach(s => { const t = ((s.querySelector('h2') || {}).textContent || '').trim(); if (/^(Tes mix|À redécouvrir|Artistes suivis)/.test(t)) s.remove(); });
+    let q = m.querySelector('.quick');
+    if (!q) { const g = m.querySelector('.greet'); if (g) { g.insertAdjacentHTML('afterend', '<div class="quick"></div>'); q = m.querySelector('.quick'); } }
+    if (q) q.innerHTML = favTiles() + '<button class="qt qadd" id="homeAdd"><b>+</b><span>Ajouter</span></button>';
+    const add = m.querySelector('#homeAdd'); if (add) add.onclick = openPicker;
+  };
+
+  /* fenetre « Ajouter a l'accueil » */
+  const pk = document.createElement('div'); pk.id = 'pick'; pk.hidden = true; document.body.appendChild(pk);
+  let pkTab = 'album', pkQ = '';
+  function pickItems() {
+    const q = norm(pkQ).split(/\s+/).filter(Boolean), has = s => { const n = norm(s); return q.every(w => n.includes(w)); };
+    if (pkTab === 'album') return L.albums.filter(a => !a.virtual && has(a.title + ' ' + a.artist)).sort((a, b) => norm(a.artist).localeCompare(norm(b.artist)) || norm(a.title).localeCompare(norm(b.title))).map(a => ({ k: a.key, t: a.title, s: a.artist, img: `<img src="${a.coverUrl}" alt="">`, on: isPinned('album', a.key) }));
+    if (pkTab === 'artist') return L.artists.filter(x => has(x.name)).map(x => ({ k: x.key, t: x.name, s: x.tracks.length + ' titres', img: `<div class="qav">${avatar(x)}</div>`, on: isPinned('artist', x.key) }));
+    return PL.filter(p => has(p.name)).map(p => ({ k: p.id, t: p.name, s: p.tracks.length + ' titres', img: plCover(p), on: !!p.pinned }));
+  }
+  function pickMore() {
+    const list = pk._list || [], box = pk.querySelector('.plist'); if (!box || pk._n >= list.length) return;
+    box.insertAdjacentHTML('beforeend', list.slice(pk._n, pk._n + 50).map(z => `<div class="prow" data-k="${esc(z.k)}"><span class="pimg">${z.img}</span><div class="meta"><div class="t1">${esc(z.t)}</div><div class="t2">${esc(z.s)}</div></div><span class="chk${z.on ? ' on' : ''}"></span></div>`).join(''));
+    pk._n += 50;
+  }
+  function drawPicker() {
+    pk._list = pickItems(); pk._n = 0;
+    const box = pk.querySelector('.plist'); box.innerHTML = ''; box.scrollTop = 0; pickMore();
+    pk.querySelectorAll('[data-pt]').forEach(b => b.classList.toggle('on', b.dataset.pt === pkTab));
+  }
+  function openPicker() {
+    pk.innerHTML = '<div class="pbox"><div class="phd"><b>Ajouter à l’accueil</b><button class="pdone" id="pkDone">OK</button></div><div class="chips pt"><button class="chip" data-pt="album">Albums</button><button class="chip" data-pt="artist">Artistes</button><button class="chip" data-pt="playlist">Playlists</button></div><input id="pkQ" class="pq" type="search" placeholder="Rechercher…" autocomplete="off"><div class="plist"></div></div>';
+    pkQ = ''; pk.classList.remove('closing'); pk.hidden = false;
+    pk.querySelector('.plist').addEventListener('scroll', e => { const el = e.target; if (el.scrollHeight - el.scrollTop - el.clientHeight < 600) pickMore(); }, { passive: true });
+    pk.querySelector('#pkQ').oninput = e => { pkQ = e.target.value; drawPicker(); };
+    drawPicker();
+  }
+  function closePicker() { pk.classList.add('closing'); setTimeout(() => { pk.hidden = true; pk.classList.remove('closing'); if (view.name === 'home') go('home', null, false); }, 250); }
+  pk.addEventListener('click', e => {
+    if (e.target === pk || e.target.closest('#pkDone')) return closePicker();
+    const c = e.target.closest('[data-pt]'); if (c) { pkTab = c.dataset.pt; pkQ = ''; pk.querySelector('#pkQ').value = ''; return drawPicker(); }
+    const r = e.target.closest('.prow'); if (!r) return;
+    const k = r.dataset.k;
+    if (pkTab === 'playlist') { const p = PL.find(x => x.id === k); if (p) { p.pinned = !p.pinned; savePL(); r.querySelector('.chk').classList.toggle('on', !!p.pinned); } }
+    else { togglePin(pkTab, k); r.querySelector('.chk').classList.toggle('on', isPinned(pkTab, k)); }
+  });
+})();

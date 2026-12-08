@@ -3609,7 +3609,7 @@ setTimeout(() => pruneNow(true), 4000);
     try {
       drawPinned(); updLike();
       const typing = document.activeElement && document.activeElement.matches('input,textarea');
-      if (view && view.name && !typing && !document.querySelector('#modal:not([hidden])')) { const s = $('#main').scrollTop; go(view.name, view.arg, false); $('#main').scrollTop = s; }
+      if (view && view.name && view.name !== 'search' && !typing && !document.querySelector('#modal:not([hidden])')) { const s = $('#main').scrollTop; go(view.name, view.arg, false); $('#main').scrollTop = s; }
     } catch { }
   }
 
@@ -3748,7 +3748,7 @@ setTimeout(() => pruneNow(true), 4000);
         sig = s;
         const typing = document.activeElement && document.activeElement.matches('input,textarea');
         await loadLibrary();
-        if (!typing && view && view.name) { const sc = $('#main').scrollTop; go(view.name, view.arg, false); $('#main').scrollTop = sc; }
+        if (!typing && view && view.name && view.name !== 'search') { const sc = $('#main').scrollTop; go(view.name, view.arg, false); $('#main').scrollTop = sc; }
         toast('Bibliothèque mise à jour');
       } catch { }
     };
@@ -4002,14 +4002,5 @@ setTimeout(() => pruneNow(true), 4000);
     const tl = m.querySelector('.head .tools');
     if (tl) tl.insertAdjacentHTML('afterbegin', '<button class="btn" id="wrapGo">▶ Voir mon Wrapped</button>');
     const b = $('#wrapGo'); if (b) b.onclick = () => openWrapped(per || 'month');
-  };
-  const _home = VIEWS.home;
-  VIEWS.home = (m, a) => {
-    _home(m, a);
-    const d = new Date(), mo = d.getMonth(), y = d.getFullYear(), per = mo === 0 ? 'lastyear' : mo >= 10 ? 'year' : null;
-    if (!per || !HIST.length) return;
-    const g = m.querySelector('.greet'); if (!g) return;
-    g.insertAdjacentHTML('afterend', `<button class="wbanner" id="wrapBan"><b>Ton Wrapped ${per === 'year' ? y : y - 1}</b><span>Ta musique de l’année en histoires ▶</span></button>`);
-    $('#wrapBan').onclick = () => openWrapped(per);
   };
 })();
