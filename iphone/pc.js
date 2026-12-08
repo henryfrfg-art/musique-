@@ -3787,3 +3787,229 @@ setTimeout(() => pruneNow(true), 4000);
     else bump(dt);
   });
 })();
+/* ========== BLOC 36 : Wrapped (stories + cartes a partager) ========== */
+(() => {
+  const PAL = [265, 330, 20, 150, 200, 45, 290];
+  const FF = '-apple-system, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif';
+  document.head.insertAdjacentHTML('beforeend', `<style id="wrapCss">
+#wrap{position:fixed;inset:0;z-index:90;background:#000;color:#fff;overflow:hidden;-webkit-user-select:none;user-select:none;touch-action:none;font-family:${FF}}
+#wrap[hidden]{display:none!important}
+#wrap.open{animation:wOpen .45s cubic-bezier(.16,1,.3,1)}
+#wrap.closing{animation:wClose .28s cubic-bezier(.5,0,.9,.4) forwards}
+@keyframes wOpen{from{opacity:0;transform:scale(.94)}}
+@keyframes wClose{to{opacity:0;transform:scale(.94) translateY(30px)}}
+.wbars{position:absolute;top:calc(env(safe-area-inset-top) + 12px);left:14px;right:62px;display:flex;gap:5px;z-index:3}
+.wb{flex:1;height:3.5px;border-radius:3px;background:rgba(255,255,255,.28);overflow:hidden}
+.wb i{display:block;height:100%;width:0;background:#fff;border-radius:3px}
+.wb.done i{width:100%}
+.wb.on i{animation:wfill var(--d,7s) linear forwards}
+#wrap.hold .wb.on i{animation-play-state:paused}
+@keyframes wfill{to{width:100%}}
+.wclose{position:absolute;top:calc(env(safe-area-inset-top) + 2px);right:8px;width:42px;height:42px;border-radius:50%;z-index:4;color:#fff;font-size:20px;background:rgba(255,255,255,.16);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px)}
+.wstage{position:absolute;inset:0}
+.ws{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:calc(env(safe-area-inset-top) + 70px) 26px calc(env(safe-area-inset-bottom) + 96px);text-align:center;background:linear-gradient(180deg,var(--c1),var(--c2));animation:wIn .5s cubic-bezier(.2,.85,.25,1)}
+@keyframes wIn{from{opacity:0;transform:scale(1.05)}}
+.ws>*{animation:wUp .7s cubic-bezier(.2,.85,.25,1) backwards}
+.ws>*:nth-child(1){animation-delay:.05s}.ws>*:nth-child(2){animation-delay:.15s}.ws>*:nth-child(3){animation-delay:.28s}.ws>*:nth-child(4){animation-delay:.4s}.ws>*:nth-child(5){animation-delay:.5s}.ws>*:nth-child(6){animation-delay:.6s}
+@keyframes wUp{from{opacity:0;transform:translateY(26px)}}
+.wk{font-weight:800;letter-spacing:.14em;font-size:13px;opacity:.85;text-transform:uppercase}
+.wimg{width:min(58vw,290px);aspect-ratio:1;object-fit:cover;border-radius:20px;box-shadow:0 24px 60px rgba(0,0,0,.5)}
+.wimg.round{border-radius:50%}
+.wini{display:grid;place-items:center;font-size:90px;font-weight:800;background:rgba(255,255,255,.18)}
+.wbig{font-weight:800;font-size:clamp(34px,10vw,62px);line-height:1.05;letter-spacing:-.03em;max-width:100%;overflow-wrap:anywhere}
+.wbig.num{font-size:clamp(70px,24vw,150px)}
+.wsub{opacity:.88;font-size:17px;line-height:1.4;max-width:420px}
+.wlst{list-style:none;padding:0;margin:6px 0 0;width:min(100%,420px);display:flex;flex-direction:column;gap:9px;text-align:left}
+.wlst li{display:flex;align-items:center;gap:12px;animation:wUp .6s cubic-bezier(.2,.85,.25,1) backwards;animation-delay:calc(.45s + var(--k) * .08s)}
+.wlst b{width:22px;font-size:19px;opacity:.85;text-align:center}
+.wlst img{width:44px;height:44px;border-radius:8px;object-fit:cover}
+.wlt{flex:1;min-width:0;display:flex;flex-direction:column}
+.wlt i{font-style:normal;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wlt small{opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wlst em{font-style:normal;opacity:.85;font-size:13px;white-space:nowrap}
+.wshare{position:absolute;left:50%;bottom:calc(env(safe-area-inset-bottom) + 26px);transform:translateX(-50%);z-index:4;padding:14px 26px;border-radius:999px;font-weight:700;font-size:16px;color:#000;background:#fff;box-shadow:0 10px 30px rgba(0,0,0,.35);transition:transform .15s}
+.wshare:active{transform:translateX(-50%) scale(.95)}
+.wbanner{display:block;width:100%;margin:6px 0 16px;padding:18px 20px;border-radius:20px;text-align:left;color:#fff;background:linear-gradient(135deg,#7c3aed,#ec4899 60%,#f59e0b);box-shadow:0 12px 32px rgba(124,58,237,.35);transition:transform .15s}
+.wbanner:active{transform:scale(.97)}
+.wbanner b{display:block;font-size:22px;letter-spacing:-.02em}
+.wbanner span{opacity:.92;font-size:14px}
+</style>`);
+
+  const W = { slides: [], i: 0, down: 0, x: 0, y: 0 };
+  const loadImg = u => new Promise(r => { if (!u) return r(null); const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => r(i); i.onerror = () => r(null); i.src = u; });
+  const coverFit = (x, im, dx, dy, w, h) => { const k = Math.max(w / im.width, h / im.height), sw = w / k, sh = h / k; x.drawImage(im, (im.width - sw) / 2, (im.height - sh) / 2, sw, sh, dx, dy, w, h); };
+
+  /* ---- donnees ---- */
+  function wrapData(per) {
+    const d = new Date(), y = d.getFullYear(), mo = d.getMonth();
+    const RG = { month: [new Date(y, mo, 1), new Date(y, mo + 1, 1), 'Ce mois-ci'], prev: [new Date(y, mo - 1, 1), new Date(y, mo, 1), 'Le mois dernier'], year: [new Date(y, 0, 1), new Date(y + 1, 0, 1), 'Wrapped ' + y], lastyear: [new Date(y - 1, 0, 1), new Date(y, 0, 1), 'Wrapped ' + (y - 1)], all: [new Date(0), new Date(8.64e15), 'Depuis le début'] };
+    const R = RG[per] || RG.month, from = +R[0], to = +R[1];
+    const H = HIST.filter(h => h.at >= from && h.at < to && L.byId.has(h.id));
+    const sec0 = Object.entries(secs).filter(([k]) => { const [yy, mm] = k.split('-').map(Number), t = +new Date(yy, mm - 1, 1); return t >= from && t < to; }).reduce((s, [, v]) => s + v, 0);
+    const listen = sec0 || H.reduce((s, h) => s + (L.byId.get(h.id).duration || 0), 0);
+    const ct = new Map(), ca = new Map(), cal = new Map(), cg = new Map(), days = new Map(), sl = [0, 0, 0, 0];
+    for (const h of H) {
+      const t = L.byId.get(h.id), ak = norm(t.artist);
+      ct.set(t.id, (ct.get(t.id) || 0) + 1); ca.set(ak, (ca.get(ak) || 0) + 1);
+      if (t.albumKey) cal.set(t.albumKey, (cal.get(t.albumKey) || 0) + 1);
+      if (t.genre) cg.set(t.genre, (cg.get(t.genre) || 0) + 1);
+      sl[SLOTS.indexOf(slotOf(new Date(h.at).getHours()))]++;
+      const dk = ymd(new Date(h.at)); days.set(dk, (days.get(dk) || 0) + 1);
+    }
+    const top = (m, n) => [...m].sort((a, b) => b[1] - a[1]).slice(0, n);
+    const tt = top(ct, 5).map(([id, v]) => [L.byId.get(id), v]);
+    const ta = top(ca, 5).map(([k, v]) => [L.artistMap.get(k), v]).filter(z => z[0]);
+    const tal = top(cal, 6).map(([k, v]) => [L.albumMap.get(k), v]).filter(z => z[0] && !z[0].virtual)[0];
+    const tg = top(cg, 1)[0], bs = sl.indexOf(Math.max(...sl)), bd = top(days, 1)[0];
+    const slides = [];
+    if (!H.length) return { slides, label: R[2] };
+    const cov0 = tt[0] && tt[0][0].coverUrl;
+    slides.push({ k: 'Ton récap', bigText: R[2], sub: 'Ta musique, en histoires', bg: (ta[0] && ta[0][0].photo) || cov0, dur: 5 });
+    const hrs = listen / 3600, tc = hrs >= 1 ? { to: Math.round(hrs), unit: 'h' } : { to: Math.max(1, Math.round(listen / 60)), unit: 'min' };
+    slides.push({ k: 'Temps d’écoute', count: tc, bigText: tc.to + ' ' + tc.unit, sub: `${H.length} écoute${H.length > 1 ? 's' : ''} · ${ct.size} titre${ct.size > 1 ? 's' : ''} différent${ct.size > 1 ? 's' : ''} · ${ca.size} artiste${ca.size > 1 ? 's' : ''}`, bg: cov0, dur: 7 });
+    if (ta[0]) { const [x, v] = ta[0]; slides.push({ k: 'Ton artiste n°1', bigText: x.name, sub: `${v} écoute${v > 1 ? 's' : ''}`, img: x.photo || '', round: true, initial: (x.name || '?')[0].toUpperCase(), bg: x.photo || (x.tracks[0] && x.tracks[0].coverUrl), list: ta.slice(1).map(([a, n], i) => ({ rank: i + 2, t: a.name, s: '', n: n + ' écoutes', img: a.photo || '' })), dur: 8 }); }
+    if (tt[0]) { const [t, v] = tt[0]; slides.push({ k: 'Ton son n°1', bigText: t.title, sub: `${t.artists.join(', ')} · ${v} écoute${v > 1 ? 's' : ''}`, img: t.coverUrl, bg: t.coverUrl, list: tt.slice(1).map(([z, n], i) => ({ rank: i + 2, t: z.title, s: z.artists.join(', '), n: n + '×', img: z.coverUrl })), dur: 8 }); }
+    if (tal) { const [a, v] = tal; slides.push({ k: 'Ton album n°1', bigText: a.title, sub: `${a.artist} · ${v} écoute${v > 1 ? 's' : ''}`, img: a.coverUrl, bg: a.coverUrl, dur: 7 }); }
+    const extra = [`Tu écoutes surtout ${SLOTS[bs][3]}`, bd ? `Ton jour record : ${new Date(bd[0]).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })} (${bd[1]} écoutes)` : ''].filter(Boolean).join(' · ');
+    slides.push({ k: 'Ton style', bigText: tg ? tg[0] : SLOTS[bs][3].replace(/^l’/, ''), sub: tg ? `${Math.round(tg[1] / H.length * 100)} % de tes écoutes` : '', extra, bg: cov0, dur: 7 });
+    slides.push({ k: 'Ton top 5', bigText: 'Tes titres', list: tt.map(([z, n], i) => ({ rank: i + 1, t: z.title, s: z.artists.join(', '), n: n + '×', img: z.coverUrl })), bg: cov0, dur: 9 });
+    slides.push({ k: 'Merci', bigText: 'À la prochaine !', sub: 'Utilise « Partager cette carte » pour envoyer un récap', last: true, bg: (ta[0] && ta[0][0].photo) || cov0 });
+    return { slides, label: R[2] };
+  }
+
+  /* ---- carte image (1080 x 1920) ---- */
+  async function renderCard(s) {
+    const Wd = 1080, Ht = 1920, pad = 96, c = document.createElement('canvas'); c.width = Wd; c.height = Ht;
+    const x = c.getContext('2d'); x.textBaseline = 'top';
+    const g = x.createLinearGradient(0, 0, 0, Ht); g.addColorStop(0, `rgb(${hsl2rgb(s.h, s.sat, .36)})`); g.addColorStop(1, `rgb(${hsl2rgb(s.h, s.sat * .9, .09)})`); x.fillStyle = g; x.fillRect(0, 0, Wd, Ht);
+    const rg = x.createRadialGradient(Wd * .8, Ht * .15, 0, Wd * .8, Ht * .15, 700); rg.addColorStop(0, 'rgba(255,255,255,.18)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = rg; x.fillRect(0, 0, Wd, Ht);
+    x.fillStyle = 'rgba(255,255,255,.7)'; x.font = `700 36px ${FF}`; x.fillText('MA MUSIQUE · ' + String(s.period).toUpperCase(), pad, 130);
+    const hasList = !!(s.list && s.list.length), hasImg = !!(s.img || s.initial);
+    let y = 330; if (!hasImg && !hasList) y += 380;
+    x.fillStyle = 'rgba(255,255,255,.85)'; x.font = `800 44px ${FF}`; x.fillText((s.k || '').toUpperCase(), pad, y); y += 90;
+    if (hasImg) {
+      const size = hasList ? 380 : 620, cx = (Wd - size) / 2, im = await loadImg(s.img);
+      x.save(); x.beginPath(); if (s.round) x.arc(Wd / 2, y + size / 2, size / 2, 0, Math.PI * 2); else x.roundRect(cx, y, size, size, 36); x.clip();
+      if (im) coverFit(x, im, cx, y, size, size);
+      else { x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(cx, y, size, size); x.fillStyle = '#fff'; x.font = `800 ${size * .45}px ${FF}`; x.textAlign = 'center'; x.fillText(s.initial || '', Wd / 2, y + size * .27); x.textAlign = 'left'; }
+      x.restore(); y += size + 70;
+    }
+    let fs = s.count ? 230 : hasList ? 100 : 120, lines = [];
+    const maxL = s.count ? 1 : hasList ? 2 : 3;
+    for (; fs >= 56; fs -= 6) { x.font = `800 ${fs}px ${FF}`; lines = wrapTxt(x, s.bigText, Wd - pad * 2); if (lines.length <= maxL) break; }
+    x.fillStyle = '#fff'; for (const l of lines.slice(0, maxL)) { x.fillText(l, pad, y); y += fs * 1.08; }
+    y += 24;
+    for (const t of [s.sub, s.extra].filter(Boolean)) { x.fillStyle = 'rgba(255,255,255,.88)'; x.font = `500 44px ${FF}`; for (const l of wrapTxt(x, t, Wd - pad * 2)) { x.fillText(l, pad, y); y += 58; } y += 10; }
+    if (hasList) {
+      y += 24;
+      const imgs = await Promise.all(s.list.map(z => loadImg(z.img)));
+      s.list.forEach((z, i) => {
+        const ry = y + i * 140;
+        x.fillStyle = 'rgba(255,255,255,.75)'; x.font = `800 50px ${FF}`; x.textAlign = 'center'; x.fillText(String(z.rank), pad + 25, ry + 28); x.textAlign = 'left';
+        const ix = pad + 80;
+        if (z.img) { x.save(); x.beginPath(); x.roundRect(ix, ry, 104, 104, 18); x.clip(); if (imgs[i]) coverFit(x, imgs[i], ix, ry, 104, 104); else { x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(ix, ry, 104, 104); } x.restore(); }
+        const tx = z.img ? ix + 104 + 26 : ix, tw = Wd - pad - tx - (z.n ? 200 : 0);
+        x.fillStyle = '#fff'; x.font = `700 44px ${FF}`; x.fillText(clipTxt(x, z.t, tw), tx, ry + (z.s ? 4 : 28));
+        if (z.s) { x.fillStyle = 'rgba(255,255,255,.7)'; x.font = `500 34px ${FF}`; x.fillText(clipTxt(x, z.s, tw), tx, ry + 62); }
+        if (z.n) { x.fillStyle = 'rgba(255,255,255,.85)'; x.font = `600 32px ${FF}`; x.textAlign = 'right'; x.fillText(z.n, Wd - pad, ry + 34); x.textAlign = 'left'; }
+      });
+    }
+    return c;
+  }
+  const blobOf = s => s.blob || (s.blob = renderCard(s).then(c => new Promise(r => c.toBlob(r, 'image/png'))).catch(() => null));
+
+  /* ---- histoires ---- */
+  const slideHTML = s => {
+    const img = s.img ? `<img class="wimg${s.round ? ' round' : ''}" src="${esc(s.img)}" alt="" onerror="this.remove()">` : (s.initial ? `<div class="wimg round wini">${esc(s.initial)}</div>` : '');
+    const list = s.list && s.list.length ? `<ol class="wlst">${s.list.map((z, k) => `<li style="--k:${k}"><b>${z.rank}</b>${z.img ? `<img src="${esc(z.img)}" alt="" onerror="this.remove()">` : ''}<span class="wlt"><i>${esc(z.t)}</i>${z.s ? `<small>${esc(z.s)}</small>` : ''}</span><em>${esc(z.n)}</em></li>`).join('')}</ol>` : '';
+    return `<div class="ws"><div class="wk">${esc(s.k)}</div>${img}<div class="wbig${s.count ? ' num' : ''}" id="wbig">${esc(s.count ? '0 ' + s.count.unit : s.bigText)}</div>${s.sub ? `<div class="wsub">${esc(s.sub)}</div>` : ''}${s.extra ? `<div class="wsub">${esc(s.extra)}</div>` : ''}${list}</div>`;
+  };
+  function countUp(el, to, unit) {
+    const t0 = performance.now();
+    const step = now => { const k = Math.min(1, (now - t0) / 1400); el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))) + ' ' + unit; if (k < 1 && document.body.contains(el)) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+  function showSlide(i) {
+    W.i = Math.max(0, Math.min(W.slides.length - 1, i));
+    const s = W.slides[W.i], el = $('#wrap');
+    el.querySelector('.wstage').innerHTML = slideHTML(s);
+    const st = el.querySelector('.ws'); st.style.setProperty('--c1', s.c1); st.style.setProperty('--c2', s.c2);
+    el.querySelectorAll('.wb').forEach((b, k) => { b.classList.remove('on'); b.classList.toggle('done', k < W.i); b.style.setProperty('--d', (s.dur || 7) + 's'); });
+    void el.offsetWidth; const cur = el.querySelectorAll('.wb')[W.i]; if (cur) cur.classList.add('on');
+    if (s.count) countUp(el.querySelector('#wbig'), s.count.to, s.count.unit);
+    blobOf(s);
+  }
+  function closeWrapped() {
+    const el = $('#wrap'); if (!el || el.hidden) return;
+    el.classList.add('closing');
+    setTimeout(() => { el.hidden = true; el.classList.remove('closing', 'open'); el.querySelector('.wstage').innerHTML = ''; }, 280);
+  }
+  function build() {
+    document.body.insertAdjacentHTML('beforeend', '<div id="wrap" hidden><div class="wbars"></div><button class="wclose" id="wrapX" aria-label="Fermer">✕</button><div class="wstage"></div><button class="wshare" id="wrapShare">Partager cette carte</button></div>');
+    const el = $('#wrap');
+    el.querySelector('.wbars').addEventListener('animationend', e => { const b = e.target.parentElement; if (b && b.classList.contains('on') && !(W.slides[W.i] || {}).last) showSlide(W.i + 1); });
+    el.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; W.down = Date.now(); W.x = e.clientX; W.y = e.clientY; el.classList.add('hold'); });
+    el.addEventListener('pointerup', e => {
+      if (!W.down) return;
+      const held = Date.now() - W.down > 260, dx = e.clientX - W.x, dy = e.clientY - W.y; W.down = 0; el.classList.remove('hold');
+      if (dy > 140 && Math.abs(dx) < 90) return closeWrapped();
+      if (held || Math.abs(dx) > 30 || Math.abs(dy) > 30) return;
+      const r = el.getBoundingClientRect();
+      if (e.clientX - r.left < r.width * 0.32) showSlide(W.i - 1);
+      else if (W.i >= W.slides.length - 1) closeWrapped(); else showSlide(W.i + 1);
+    });
+    el.addEventListener('pointercancel', () => { W.down = 0; el.classList.remove('hold'); });
+    $('#wrapX').onclick = closeWrapped;
+    $('#wrapShare').onclick = async () => {
+      const s = W.slides[W.i]; if (!s) return;
+      const blob = await blobOf(s);
+      if (!blob) return toast('Impossible de créer l’image');
+      const file = new File([blob], 'wrapped.png', { type: 'image/png' });
+      try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file] }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+      try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); toast('Image copiée, colle-la où tu veux'); return; } catch { }
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'wrapped.png'; document.body.appendChild(a); a.click(); a.remove(); toast('Image enregistrée');
+    };
+    document.addEventListener('keydown', e => {
+      if (el.hidden) return;
+      if (e.key === 'Escape') { e.stopImmediatePropagation(); closeWrapped(); }
+      else if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); e.stopImmediatePropagation(); W.i >= W.slides.length - 1 ? closeWrapped() : showSlide(W.i + 1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopImmediatePropagation(); showSlide(W.i - 1); }
+    }, true);
+    return el;
+  }
+  async function openWrapped(per) {
+    const data = wrapData(per);
+    if (!data.slides.length) return toast('Pas encore d’écoutes sur cette période');
+    for (const [i, s] of data.slides.entries()) {
+      const col = await coverColor(s.bg);
+      let [h, sat] = col ? rgb2hsl(...col) : [0, 0];
+      if (sat < 0.25) { h = PAL[i % PAL.length] / 360; sat = 0.6; }
+      s.h = h; s.sat = Math.min(1, sat + 0.1); s.period = data.label;
+      s.c1 = `rgb(${hsl2rgb(h, s.sat, .34)})`; s.c2 = `rgb(${hsl2rgb(h, s.sat * .9, .1)})`;
+    }
+    W.slides = data.slides;
+    const el = $('#wrap') || build();
+    el.querySelector('.wbars').innerHTML = W.slides.map(() => '<div class="wb"><i></i></div>').join('');
+    el.hidden = false; el.classList.remove('closing'); el.classList.add('open');
+    showSlide(0);
+  }
+  window.openWrapped = openWrapped;
+
+  /* ---- points d'entree ---- */
+  const _st = VIEWS.stats;
+  VIEWS.stats = (m, per) => {
+    _st(m, per);
+    const tl = m.querySelector('.head .tools');
+    if (tl) tl.insertAdjacentHTML('afterbegin', '<button class="btn" id="wrapGo">▶ Voir mon Wrapped</button>');
+    const b = $('#wrapGo'); if (b) b.onclick = () => openWrapped(per || 'month');
+  };
+  const _home = VIEWS.home;
+  VIEWS.home = (m, a) => {
+    _home(m, a);
+    const d = new Date(), mo = d.getMonth(), y = d.getFullYear(), per = mo === 0 ? 'lastyear' : mo >= 10 ? 'year' : null;
+    if (!per || !HIST.length) return;
+    const g = m.querySelector('.greet'); if (!g) return;
+    g.insertAdjacentHTML('afterend', `<button class="wbanner" id="wrapBan"><b>Ton Wrapped ${per === 'year' ? y : y - 1}</b><span>Ta musique de l’année en histoires ▶</span></button>`);
+    $('#wrapBan').onclick = () => openWrapped(per);
+  };
+})();
