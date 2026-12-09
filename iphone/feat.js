@@ -1,0 +1,493 @@
+/* feat.js : fonctions en plus pour l'iPhone. Chaque fonction est isolee. */
+const MMF = (() => {
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;top:0;left:0;height:0;visibility:hidden;padding-top:env(safe-area-inset-top)';
+  document.body.appendChild(probe);
+  return {
+    API: 'https://mamusique.henry-frfg.workers.dev',
+    key: () => localStorage.getItem('mm-key') || '',
+    idle: () => ['#lyrics', '#queue', '#focus', '#modal', '#pick'].every(s => { const e = $(s); return !e || e.hidden; }),
+    ST: () => parseFloat(getComputedStyle(probe).paddingTop) || 0,
+    run: (name, fn) => { try { fn(); } catch (e) { console.error('feat ' + name, e); try { toast('Option « ' + name + ' » indisponible'); } catch { } } },
+    before: [], after: [], lpUntil: 0, lpHold: false
+  };
+})();
+
+/* ---- crochets sur chaque changement de page ---- */
+MMF.run('go', () => {
+  const g = go;
+  go = (name, arg, push) => {
+    MMF.before.forEach(f => { try { f(name, arg); } catch { } });
+    g(name, arg, push);
+    MMF.after.forEach(f => { try { f(name, arg); } catch { } });
+  };
+});
+
+/* ---- 1. tirer vers le bas pour actualiser ---- */
+MMF.run('actualiser', () => {
+  const m = $('#main');
+  document.body.insertAdjacentHTML('beforeend', '<div id="ptr"><svg viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6a6 6 0 11-6 6H4a8 8 0 108-8z"/></svg></div>');
+  const el = $('#ptr'); let y0 = 0, x0 = 0, pull = 0, on = false, busy = false;
+  const hide = () => { el.style.transition = 'transform .3s var(--ease),opacity .3s'; el.style.transform = 'translateY(-40px)'; el.style.opacity = '0'; };
+  const refresh = async () => {
+    try {
+      if (window.mmSync) await window.mmSync(true);
+      if (window.mmPull) await window.mmPull();
+      await loadLibrary();
+      if (view.name !== 'search') { const sc = m.scrollTop; go(view.name, view.arg, false); m.scrollTop = sc; }
+      toast('À jour');
+    } catch (e) { toast('Actualisation impossible'); }
+  };
+  document.addEventListener('touchstart', e => {
+    const t = e.touches[0]; pull = 0;
+    on = !busy && m.scrollTop <= 0 && t.clientX > 32 && !!e.target.closest('#main') && MMF.idle() && !SEL.size;
+    y0 = t.clientY; x0 = t.clientX;
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (!on) return;
+    const t = e.touches[0], dy = t.clientY - y0, dx = t.clientX - x0;
+    if (dy < -4) { on = false; return; }
+    if (Math.abs(dx) > dy) return;
+    if (dy > 8 && m.scrollTop <= 0) {
+      e.preventDefault(); pull = Math.min(dy * 0.5, 110);
+      el.style.transition = 'none'; el.style.opacity = String(Math.min(1, pull / 50)); el.style.transform = `translateY(${pull - 40}px) rotate(${pull * 3}deg)`;
+    }
+  }, { passive: false });
+  const end = async () => {
+    if (!on) return; on = false;
+    if (pull > 70 && !busy) {
+      busy = true; el.classList.add('spin'); el.style.transition = 'transform .25s var(--ease)'; el.style.transform = 'translateY(36px)'; el.style.opacity = '1';
+      await refresh(); el.classList.remove('spin'); hide(); busy = false;
+    } else if (pull) hide();
+    pull = 0;
+  };
+  document.addEventListener('touchend', end); document.addEventListener('touchcancel', end);
+});
+
+/* ---- 2. glisser une ligne : droite = liker, gauche = lire ensuite ---- */
+MMF.run('glisser', () => {
+  let row = null, sx = 0, sy = 0, dx = 0, mode = 0, t0 = 0;
+  const bg = r => {
+    if (!r.querySelector('.swb')) r.insertAdjacentHTML('afterbegin', '<div class="swb"><span></span><span>Lire ensuite</span></div>');
+    r.querySelector('.swb span').textContent = likes.has(r.dataset.id) ? '♡ Retirer le like' : '♥ Liker';
+  };
+  document.addEventListener('touchstart', e => {
+    const t = e.touches[0]; row = null;
+    if (t.clientX < 32 || !MMF.idle() || SEL.size || document.body.classList.contains('sel2')) return;
+    const r = e.target.closest('#main .row[data-id]'); if (!r || e.target.closest('[data-like],[data-more],.rsel,.rgrip')) return;
+    row = r; sx = t.clientX; sy = t.clientY; dx = 0; mode = 0; t0 = Date.now();
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (!row) return;
+    const t = e.touches[0]; dx = t.clientX - sx; const dy = t.clientY - sy;
+    if (!mode) { if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.6) { mode = 1; bg(row); row.classList.add('sw'); } else if (Math.abs(dy) > 10) { row = null; return; } else return; }
+    e.preventDefault();
+    row.dataset.sd = dx > 0 ? 'r' : 'l'; row.style.setProperty('--dx', dx + 'px'); row.classList.toggle('arm', Math.abs(dx) > 90);
+  }, { passive: false });
+  const end = () => {
+    if (!row || mode !== 1) { row = null; return; }
+    const r = row, d = dx; row = null; mode = 0;
+    const act = Math.abs(d) > 90 || (Math.abs(d) > 45 && Math.abs(d) / (Date.now() - t0) > 0.6);
+    r.classList.add('swr'); r.style.setProperty('--dx', '0px');
+    setTimeout(() => { r.classList.remove('sw', 'swr', 'arm'); r.removeAttribute('data-sd'); r.style.removeProperty('--dx'); }, 280);
+    MMF.lpUntil = Date.now() + 400;
+    if (act) { const t = L.byId.get(r.dataset.id); if (t) { d > 0 ? toggleLike(t.id) : addNext(t); } }
+  };
+  document.addEventListener('touchend', end); document.addEventListener('touchcancel', end);
+});
+
+/* ---- 3. appui long : menu avec aperçu ---- */
+MMF.run('appuilong', () => {
+  let timer = 0, tx = 0, ty = 0;
+  const clear = () => { clearTimeout(timer); timer = 0; };
+  const SELQ = '#main .row[data-id], #main .card[data-album], #main .card[data-artist], #main .card[data-pl], #main .card[data-h], #main .qt[data-h]';
+  const cardInfo = el => {
+    let type, key;
+    if (el.dataset.h !== undefined) { const a = HA[+el.dataset.h]; if (!a || !a.target) return null; type = a.target[0]; key = a.target[1]; }
+    else if (el.dataset.album) { type = 'album'; key = el.dataset.album; }
+    else if (el.dataset.artist) { type = 'artist'; key = el.dataset.artist; }
+    else if (el.dataset.pl) { type = 'playlist'; key = el.dataset.pl; }
+    else return null;
+    if (type === 'album') { const a = L.albumMap.get(key); return a ? { type, key, title: a.title, sub: a.artist, img: `<img src="${a.coverUrl}" alt="">`, tracks: () => a.tracks, ordered: true } : null; }
+    if (type === 'artist') { const x = L.artistMap.get(key); return x ? { type, key, title: x.name, sub: x.tracks.length + ' titres', img: avatar(x), tracks: () => x.tracks } : null; }
+    if (type === 'playlist') { const p = PL.find(q => q.id === key); return p ? { type, key, title: p.name, sub: p.tracks.length + ' titres', img: plCover(p), tracks: () => p.tracks.map(id => L.byId.get(id)).filter(Boolean), pl: p } : null; }
+    return null;
+  };
+  const fire = el => {
+    const mn = $('#menu');
+    if (el.matches('.row[data-id]')) {
+      const t = L.byId.get(el.dataset.id); if (!t) return;
+      openMenu(t, 0, 0);
+      mn.insertAdjacentHTML('afterbegin', `<div class="mprev"><img src="${t.coverUrl}" alt=""><div><b>${esc(t.title)}</b><span>${esc(t.artists.join(', '))}</span></div></div>`);
+      return;
+    }
+    const info = cardInfo(el); if (!info) return;
+    const pinned = info.type === 'playlist' ? !!info.pl.pinned : isPinned(info.type, info.key);
+    mn.innerHTML = `<div class="mprev">${info.img}<div><b>${esc(info.title)}</b><span>${esc(info.sub)}</span></div></div><button data-c="play">Lire</button><button data-c="shuf">Lecture aléatoire</button><button data-c="next">Lire ensuite</button><button data-c="pin">${pinned ? 'Retirer de l’accueil' : 'Ajouter à l’accueil'}</button>${info.type === 'playlist' ? '<button data-c="folder">Déplacer dans un dossier…</button>' : ''}<button data-c="open">Ouvrir</button>`;
+    mn.hidden = false;
+    mn.onclick = e => {
+      const b = e.target.closest('[data-c]'); if (!b) return; mn.hidden = true;
+      const list = info.tracks();
+      switch (b.dataset.c) {
+        case 'play': if (info.ordered) { const vn = view.name; view.name = 'album'; playList(list, 0); view.name = vn; } else playList(list, 0); break;
+        case 'shuf': playList(list, 0, true); break;
+        case 'next': if (P.i < 0 || !P.queue.length) playList(list, 0); else { P.queue.splice(P.i + 1, 0, ...list); P.added += list.length; drawQueue(); toast(`${list.length} titres lus ensuite`); } break;
+        case 'pin': if (info.type === 'playlist') { info.pl.pinned = !info.pl.pinned; savePL(); } else togglePin(info.type, info.key); toast(pinned ? 'Retiré de l’accueil' : 'Ajouté à l’accueil'); if (view.name === 'home') go('home', null, false); break;
+        case 'folder': if (MMF.chooseFolder) MMF.chooseFolder(info.pl); break;
+        case 'open': go(info.type, info.key); break;
+      }
+    };
+  };
+  document.addEventListener('touchstart', e => {
+    clear(); if (!MMF.idle() || SEL.size || document.body.classList.contains('sel2')) return;
+    const el = e.target.closest(SELQ); if (!el || e.target.closest('.qadd,.pbtn,[data-like],[data-more],.rsel,.rgrip')) return;
+    const t = e.touches[0]; tx = t.clientX; ty = t.clientY;
+    timer = setTimeout(() => { timer = 0; MMF.lpHold = true; fire(el); }, 480);
+  }, { passive: true });
+  document.addEventListener('touchmove', e => { if (!timer) return; const t = e.touches[0]; if (Math.abs(t.clientX - tx) > 10 || Math.abs(t.clientY - ty) > 10) clear(); }, { passive: true });
+  const up = () => { clear(); if (MMF.lpHold) { MMF.lpHold = false; MMF.lpUntil = Date.now() + 450; } };
+  document.addEventListener('touchend', up, { passive: true }); document.addEventListener('touchcancel', up, { passive: true });
+  document.addEventListener('click', e => { if (Date.now() < MMF.lpUntil) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+});
+
+/* ---- 4. gros titre qui rétrécit en haut quand on défile ---- */
+MMF.run('titre', () => {
+  document.body.insertAdjacentHTML('beforeend', '<div id="navt"></div>');
+  const nav = $('#navt'), m = $('#main');
+  const upd = () => {
+    const h = $('#main .head h1, #main .greet, #main .hero h1');
+    if (!h || document.body.classList.contains('ms')) return nav.classList.remove('on');
+    nav.textContent = h.textContent; nav.classList.toggle('on', h.getBoundingClientRect().bottom < MMF.ST() + 40);
+  };
+  m.addEventListener('scroll', upd, { passive: true });
+  MMF.after.push(upd);
+  nav.addEventListener('click', () => m.scrollTo({ top: 0, behavior: 'smooth' }));
+});
+
+/* ---- 5. la pochette grandit depuis le mini-lecteur ---- */
+MMF.run('pochette', () => {
+  const t7 = window.toggleLyrics, ly = $('#lyrics');
+  const geo = () => {
+    const c = $('#nfCover'), mi = $('#npCover'); if (!c || !mi) return null;
+    const a = mi.getBoundingClientRect(), b = c.getBoundingClientRect(); if (!a.width || !b.width) return null;
+    return { c, dx: a.left + a.width / 2 - (b.left + b.width / 2), dy: a.top + a.height / 2 - (b.top + b.height / 2), s: a.width / b.width };
+  };
+  window.toggleLyrics = force => {
+    const opening = force === undefined ? ly.hidden : !!force;
+    if (opening) {
+      const c0 = $('#nfCover'); if (c0 && c0.getAnimations) c0.getAnimations().forEach(a => a.cancel());
+      ly.classList.add('hero'); t7(force);
+      const g = geo(); if (g && g.c.animate) g.c.animate([{ transform: `translate(${g.dx}px,${g.dy}px) scale(${g.s})`, borderRadius: '10px' }, { transform: 'none', borderRadius: '14px' }], { duration: 520, easing: 'cubic-bezier(.2,.9,.25,1.05)' });
+      setTimeout(() => { if (MMF.fit) MMF.fit($('#nfTitle')); }, 80);
+    } else if (!ly.hidden && !ly.classList.contains('closing')) {
+      if (ly.style.transform) ly.classList.remove('hero');
+      else { ly.classList.add('hero'); const g = geo(); if (g && g.c.animate) g.c.animate([{ transform: 'none' }, { transform: `translate(${g.dx}px,${g.dy}px) scale(${g.s})` }], { duration: 300, easing: 'cubic-bezier(.5,0,.9,.4)', fill: 'forwards' }); }
+      t7(force);
+    } else t7(force);
+  };
+});
+
+/* ---- 6. titres trop longs qui défilent ---- */
+MMF.run('defilement', () => {
+  MMF.fit = el => {
+    if (!el) return; el.classList.remove('mq'); el.style.removeProperty('--mqd');
+    requestAnimationFrame(() => {
+      const over = el.scrollWidth - el.clientWidth;
+      if (over > 4) { el.style.setProperty('--mqd', -(over + 14) + 'px'); el.style.setProperty('--mqt', (over / 28 + 3).toFixed(1) + 's'); el.classList.add('mq'); }
+    });
+  };
+  const all = () => ['#npTitle', '#nfTitle'].forEach(s => MMF.fit($(s)));
+  $('#audio').addEventListener('loadstart', () => setTimeout(all, 60));
+  setTimeout(all, 1200);
+});
+
+/* ---- 7. index A-Z sur le côté + liste Morceaux ---- */
+MMF.run('index', () => {
+  const strip = document.createElement('div'); strip.id = 'az2'; strip.hidden = true; document.body.appendChild(strip);
+  const bub = document.createElement('div'); bub.id = 'azb'; document.body.appendChild(bub);
+  MMF.showStrip = (letters, jump) => { strip.innerHTML = letters.map(l => `<i>${l}</i>`).join(''); strip._l = letters; strip._j = jump; strip.hidden = !letters.length; document.body.classList.toggle('has-az', letters.length > 0); };
+  MMF.hideStrip = () => { strip.hidden = true; document.body.classList.remove('has-az'); };
+  let down = false, last = '';
+  const at = e => {
+    const r = strip.getBoundingClientRect(), l = strip._l || []; if (!l.length || !r.height) return;
+    const i = Math.max(0, Math.min(l.length - 1, Math.floor((e.clientY - r.top) / r.height * l.length)));
+    if (l[i] !== last) { last = l[i]; bub.textContent = last; bub.classList.add('on'); strip._j(last); }
+  };
+  strip.addEventListener('pointerdown', e => { down = true; last = ''; try { strip.setPointerCapture(e.pointerId); } catch { } at(e); });
+  strip.addEventListener('pointermove', e => { if (down) at(e); });
+  const end = () => { down = false; setTimeout(() => bub.classList.remove('on'), 250); };
+  strip.addEventListener('pointerup', end); strip.addEventListener('pointercancel', end);
+  MMF.before.push(() => MMF.hideStrip());
+  MMF.after.push(name => {
+    if (name !== 'artists' && name !== 'albums') return;
+    const hs = $$('#main .letter'); if (!hs.length) return;
+    MMF.showStrip(hs.map(h => h.textContent.trim()), l => { const el = document.getElementById('az-' + (l === '#' ? 'num' : l)); if (el) el.scrollIntoView({ block: 'start' }); });
+  });
+
+  VIEWS.songs = m => {
+    m.innerHTML = head('Morceaux', '', `<input id="q" type="search" placeholder="Rechercher un titre, un artiste, un album…" autocomplete="off"><select id="sort">${opts({ title: 'Titre A-Z', artist: 'Artiste', added: 'Ajouts récents', year: 'Année', plays: 'Plus écoutés' }, CFG.sort)}</select>${playBtns}`) + '<div id="list" class="list"></div>';
+    const box = $('#list'); let shown = 0, first = {};
+    const more = () => { if (shown >= view.list.length) return; box.insertAdjacentHTML('beforeend', view.list.slice(shown, shown + 60).map((t, i) => rowHTML(t, shown + i)).join('')); shown += 60; markPlaying(); };
+    const fill = () => { let n = 0; while (shown < view.list.length && n++ < 8 && m.scrollHeight - m.scrollTop - m.clientHeight < 900) more(); };
+    const keyOf = t => CFG.sort === 'artist' ? t.artist : t.title;
+    const index = () => {
+      if ($('#q').value.trim() || (CFG.sort !== 'title' && CFG.sort !== 'artist')) return MMF.hideStrip();
+      first = {}; view.list.forEach((t, i) => { const l = letterOf(keyOf(t)); if (!(l in first)) first[l] = i; });
+      const ls = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].filter(l => l in first);
+      MMF.showStrip(ls, l => { const idx = first[l]; while (shown <= idx) more(); const row = box.children[idx]; if (row) m.scrollTop += row.getBoundingClientRect().top - m.getBoundingClientRect().top - 60; });
+    };
+    const draw = () => {
+      const q = norm($('#q').value).split(/\s+/).filter(Boolean);
+      view.list = L.tracks.filter(t => q.every(w => t.n.includes(w))).sort(sorters[CFG.sort]);
+      $('#cnt').textContent = view.list.length + ' titres';
+      box.innerHTML = ''; shown = 0; m.scrollTop = 0; more(); fill(); index();
+    };
+    $('#q').oninput = draw;
+    $('#sort').onchange = e => { CFG.sort = e.target.value; saveCfg(); draw(); };
+    if (m._sc) m.removeEventListener('scroll', m._sc);
+    m._sc = () => { if (view.name === 'songs') fill(); };
+    m.addEventListener('scroll', m._sc, { passive: true });
+    draw();
+  };
+});
+
+/* ---- 8. double-tap sur la pochette = like ---- */
+MMF.run('doubletap', () => {
+  const cov = $('#nfCover'); if (!cov) return;
+  let lt = 0;
+  cov.addEventListener('pointerup', () => {
+    const n = Date.now();
+    if (n - lt < 320) {
+      lt = 0; const t = P.queue[P.i];
+      if (t && !likes.has(t.id)) toggleLike(t.id);
+      const b = document.createElement('div'); b.className = 'hb'; b.innerHTML = ic('heart');
+      b.style.left = (cov.offsetLeft + cov.offsetWidth / 2) + 'px'; b.style.top = (cov.offsetTop + cov.offsetHeight / 2) + 'px';
+      cov.parentElement.appendChild(b); setTimeout(() => b.remove(), 900);
+    } else lt = n;
+  });
+});
+
+/* ---- 11. paroles : lignes lointaines floutées ---- */
+MMF.run('paroles', () => {
+  const lb = $('#lyrBody'); if (!lb) return;
+  new MutationObserver(() => {
+    const ps = [...lb.children], k = ps.findIndex(p => p.classList && p.classList.contains('on')); if (k < 0) return;
+    ps.forEach((p, i) => { p.dataset.d = String(Math.min(4, Math.abs(i - k))); });
+  }).observe(lb, { subtree: true, attributes: true, attributeFilter: ['class'] });
+});
+
+/* ---- 16. carte « Reprendre l'écoute » sur l'accueil ---- */
+MMF.run('reprendre', () => {
+  const _h = VIEWS.home;
+  VIEWS.home = (m, a) => {
+    _h(m, a);
+    const t = P.queue[P.i], g = m.querySelector('.greet'); if (!t || !g) return;
+    const d = audio.duration || t.duration || 0, p = d ? Math.min(100, (audio.currentTime || store.get('lastPos', 0)) / d * 100) : 0;
+    g.insertAdjacentHTML('afterend', `<div class="resume" id="resume"><img src="${t.coverUrl}" alt=""><div class="rm"><small>REPRENDRE L’ÉCOUTE</small><b>${esc(t.title)}</b><span>${esc(t.artists.join(', '))}</span><i style="--p:${p}%"></i></div><button class="rp" aria-label="Lire">${ic(audio.paused ? 'play' : 'pause')}</button></div>`);
+    $('#resume').onclick = e => {
+      if (e.target.closest('.rp')) { $('#bPlay').click(); setTimeout(() => { const b = $('#resume .rp'); if (b) b.innerHTML = ic(audio.paused ? 'play' : 'pause'); }, 250); }
+      else toggleLyrics(true);
+    };
+  };
+});
+
+/* ---- 14. téléchargements sur le téléphone ---- */
+MMF.run('telechargements', () => {
+  if (!window.caches) return;
+  const API = MMF.API, OFF = new Set(); MMF.OFF = OFF;
+  const cache = () => caches.open('mm-offline');
+  const keyOf = id => `${API}/a/${id}`;
+  cache().then(c => c.keys()).then(ks => ks.forEach(r => { const m = /\/a\/([a-z0-9]+)$/.exec(new URL(r.url).pathname); if (m) OFF.add(m[1]); })).catch(() => { });
+  const netUrl = id => `${API}/a/${id}?k=${encodeURIComponent(MMF.key())}`;
+  async function dlOne(t) {
+    if (OFF.has(t.id)) return;
+    const r = await fetch(netUrl(t.id)); if (!r.ok) throw new Error('cloud ' + r.status);
+    await (await cache()).put(keyOf(t.id), r); OFF.add(t.id);
+  }
+  async function dlList(list) {
+    const todo = list.filter(t => !OFF.has(t.id)); if (!todo.length) return toast('Déjà sur ton téléphone');
+    let est = null; try { est = await navigator.storage.estimate(); } catch { }
+    const need = todo.reduce((s, t) => s + (t.duration || 200) * 16000, 0);
+    if (est && est.quota && est.usage + need > est.quota * 0.9) return toast('Pas assez de place sur le téléphone');
+    if (!$('#dlbar')) document.body.insertAdjacentHTML('beforeend', '<div id="dlbar"><span></span><div class="pg"><i></i></div></div>');
+    const bar = $('#dlbar'), total = todo.length; bar.hidden = false; let done = 0, fail = 0;
+    const work = async () => {
+      while (todo.length) {
+        const t = todo.shift();
+        try { await dlOne(t); } catch { fail++; }
+        done++; bar.querySelector('span').textContent = `Téléchargement ${done}/${total}`; bar.querySelector('i').style.width = (done / total * 100) + '%';
+      }
+    };
+    await Promise.all([work(), work()]);
+    bar.hidden = true; toast(fail ? `${total - fail} téléchargés, ${fail} en échec` : 'Téléchargé sur ton téléphone ✓');
+  }
+  async function dlRemove(list) { const c = await cache(); for (const t of list) { await c.delete(keyOf(t.id)); OFF.delete(t.id); } toast('Retiré du téléphone'); }
+  const addBtn = (m, list) => {
+    const tl = m.querySelector('.hero .tools, .head .tools'); if (!tl || !list.length) return;
+    tl.insertAdjacentHTML('beforeend', '<button class="btn alt" id="dlBtn2"></button>');
+    const b = $('#dlBtn2'), all = () => list.every(t => OFF.has(t.id)), paint = () => { b.textContent = all() ? '✓ Sur le téléphone' : '⬇ Télécharger'; };
+    paint();
+    b.onclick = async () => {
+      if (all()) { if (await ask('Retirer ces sons du téléphone ?', null, true)) { await dlRemove(list); paint(); } }
+      else { b.disabled = true; await dlList(list); b.disabled = false; paint(); }
+    };
+  };
+  const wrap = (name, getList) => { const f = VIEWS[name]; VIEWS[name] = (m, a) => { f(m, a); addBtn(m, getList(a)); }; };
+  wrap('album', a => (L.albumMap.get(a) || { tracks: [] }).tracks);
+  wrap('playlist', a => { const p = PL.find(q => q.id === a); return p ? p.tracks.map(id => L.byId.get(id)).filter(Boolean) : []; });
+  wrap('likes', () => [...likes].map(id => L.byId.get(id)).filter(Boolean));
+  const _om = openMenu;
+  openMenu = function (t, x, y) {
+    _om(t, x, y); const mn = $('#menu'); if (!t || mn.hidden) return;
+    mn.insertAdjacentHTML('beforeend', `<hr><button data-m3="dl">${OFF.has(t.id) ? 'Retirer du téléphone' : 'Télécharger sur le téléphone'}</button>`);
+    const prev = mn.onclick;
+    mn.onclick = async ev => { const b = ev.target.closest('[data-m3]'); if (!b) return prev && prev(ev); mn.hidden = true; if (OFF.has(t.id)) await dlRemove([t]); else await dlList([t]); };
+  };
+  const _s = VIEWS.settings;
+  VIEWS.settings = m => {
+    _s(m); const pn = m.querySelector('.spanel'); if (!pn) return;
+    pn.insertAdjacentHTML('beforeend', `<h2>Téléchargements</h2>${lrow(OFF.size + ' son' + (OFF.size > 1 ? 's' : '') + ' sur le téléphone', '<span id="dlSize">…</span>', '<button class="btn sm alt danger" id="dlClear">Tout supprimer</button>')}`);
+    if (navigator.storage && navigator.storage.estimate) navigator.storage.estimate().then(e => { const el = $('#dlSize'); if (el) el.textContent = `Espace utilisé par l’appli : ${(e.usage / 1048576).toFixed(0)} Mo sur ${(e.quota / 1073741824).toFixed(1)} Go disponibles`; });
+    $('#dlClear').onclick = async () => { if (await ask('Supprimer tous les sons téléchargés ?', null, true)) { const c = await cache(); for (const k of await c.keys()) await c.delete(k); OFF.clear(); toast('Téléchargements supprimés'); go('settings', null, false); } };
+  };
+});
+
+/* ---- 15. file d'attente : vider, enregistrer, glisser pour retirer ---- */
+MMF.run('file', () => {
+  const qc = $('#qClose'); if (!qc) return;
+  qc.insertAdjacentHTML('beforebegin', '<div class="qact"><button class="btn sm alt" id="qClear">Vider</button><button class="btn sm alt" id="qSave">En playlist</button></div>');
+  $('#qClear').onclick = () => { if (P.i < 0) return; P.queue.splice(P.i + 1); P.added = 0; drawQueue(); toast('File vidée'); };
+  $('#qSave').onclick = async () => {
+    if (!P.queue.length) return;
+    const n = await ask('Nom de la playlist', 'File d’attente');
+    if (n) { PL.push({ id: uid(), name: n, tracks: P.queue.map(t => t.id), pinned: false, created: Date.now() }); savePL(); toast(`Playlist « ${n} » créée`); }
+  };
+  const qb = $('#qBody'); let row = null, sx = 0, sy = 0, dx = 0, mode = 0;
+  qb.addEventListener('touchstart', e => {
+    const r = e.target.closest('.qrow:not(.cur)');
+    if (!r || e.target.closest('.grip')) { row = null; return; }
+    const t = e.touches[0]; row = r; sx = t.clientX; sy = t.clientY; dx = 0; mode = 0;
+  }, { passive: true });
+  qb.addEventListener('touchmove', e => {
+    if (!row) return;
+    const t = e.touches[0]; dx = t.clientX - sx; const dy = t.clientY - sy;
+    if (!mode) { if (dx < -12 && Math.abs(dx) > Math.abs(dy) * 1.6) mode = 1; else if (Math.abs(dy) > 10 || dx > 12) { row = null; return; } else return; }
+    e.preventDefault(); row.style.transform = `translateX(${Math.min(0, dx)}px)`; row.style.opacity = String(1 - Math.min(1, -dx / 260));
+  }, { passive: false });
+  qb.addEventListener('touchend', () => {
+    if (!row || mode !== 1) { row = null; return; }
+    const r = row; row = null; r.style.transition = 'transform .2s,opacity .2s';
+    if (dx < -90) { r.style.transform = 'translateX(-110%)'; r.style.opacity = '0'; setTimeout(() => { const b = r.querySelector('[data-qdel]'); if (b) b.click(); }, 180); }
+    else { r.style.transform = ''; r.style.opacity = ''; setTimeout(() => { r.style.transition = ''; }, 220); }
+  });
+});
+
+/* ---- 17. sélection multiple ---- */
+MMF.run('selection', () => {
+  MMF.before.push(() => { if (SEL.size) { SEL.clear(); markSel(); } document.body.classList.remove('sel2'); });
+  MMF.after.push(() => {
+    const tl = $('#main .head .tools, #main .hero .tools');
+    if (!tl || !$('#main .row[data-id]')) return;
+    tl.insertAdjacentHTML('beforeend', '<button class="btn alt sm" id="selMode2">Sélectionner</button>');
+    $('#selMode2').onclick = () => {
+      const on = document.body.classList.toggle('sel2'); $('#selMode2').textContent = on ? 'Terminer' : 'Sélectionner';
+      if (!on) { SEL.clear(); markSel(); }
+    };
+  });
+  document.addEventListener('click', e => {
+    if (!document.body.classList.contains('sel2')) return;
+    const row = e.target.closest('#main .row[data-id]'); if (!row || e.target.closest('[data-more],[data-like]')) return;
+    e.stopImmediatePropagation(); e.preventDefault(); toggleSel(row.dataset.id);
+  }, true);
+});
+
+/* ---- 18. playlists : réorganiser + dossiers ---- */
+MMF.run('playlists', () => {
+  const _p = VIEWS.playlist;
+  VIEWS.playlist = (m, id) => {
+    _p(m, id);
+    const p = PL.find(q => q.id === id); if (!p || p.smart) return;
+    const tl = m.querySelector('.hero .tools'); if (!tl) return;
+    tl.insertAdjacentHTML('beforeend', '<button class="btn alt" id="plEdit">Réorganiser</button>');
+    $('#plEdit').onclick = () => {
+      const list = m.querySelector('.list'); if (!list) return;
+      const on = !list.classList.contains('plsort');
+      list.classList.toggle('plsort', on);
+      if (on) list.querySelectorAll('.row').forEach(r => r.insertAdjacentHTML('beforeend', '<span class="rgrip">≡</span>'));
+      else {
+        list.querySelectorAll('.rgrip').forEach(g => g.remove());
+        const ids = [...list.querySelectorAll('.row[data-id]')].map(r => r.dataset.id);
+        p.tracks = [...ids, ...p.tracks.filter(x => !ids.includes(x))]; savePL(); toast('Ordre enregistré');
+      }
+      $('#plEdit').textContent = on ? 'Terminer' : 'Réorganiser';
+    };
+  };
+  let drag = null; const main = $('#main');
+  main.addEventListener('pointerdown', e => { const g = e.target.closest('.rgrip'); if (!g) return; drag = g.closest('.row'); drag.classList.add('drag'); try { g.setPointerCapture(e.pointerId); } catch { } e.preventDefault(); });
+  main.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY), over = el && el.closest('.list.plsort .row');
+    if (over && over !== drag) { const r = over.getBoundingClientRect(); over.parentNode.insertBefore(drag, e.clientY < r.top + r.height / 2 ? over : over.nextSibling); }
+  });
+  const end = () => { if (drag) { drag.classList.remove('drag'); drag = null; } };
+  main.addEventListener('pointerup', end); main.addEventListener('pointercancel', end);
+  main.addEventListener('click', e => { if (e.target.closest('.list.plsort .row') && !e.target.closest('[data-more]')) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+
+  const ef = () => store.get('emptyFolders', []);
+  const names = () => [...new Set([...PL.map(p => p.folder).filter(Boolean), ...ef()])].sort((a, b) => norm(a).localeCompare(norm(b)));
+  const pcard = p => `<div class="card" data-pl="${p.id}">${plCover(p)}<div class="t1">${p.pinned ? ic('pin') + ' ' : ''}${p.smart ? ic('spark') + ' ' : ''}${esc(p.name)}</div><div class="t2">${p.smart ? 'Intelligente · ' : ''}${p.tracks.length} titre${p.tracks.length > 1 ? 's' : ''}</div></div>`;
+  const fcard = f => { const ps = PL.filter(p => p.folder === f); return `<div class="card" data-fold="${esc(f)}">${ps.length ? plCover({ tracks: ps.flatMap(p => p.tracks).slice(0, 60) }) : `<div class="mosaic empty">${ic('queue')}</div>`}<div class="t1">Dossier · ${esc(f)}</div><div class="t2">${ps.length} playlist${ps.length > 1 ? 's' : ''}</div></div>`; };
+  VIEWS.playlists = m => {
+    refreshSmart();
+    const fs = names(), free = PL.filter(p => !p.folder).sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.created - a.created);
+    m.innerHTML = head('Playlists', PL.length + ' playlist' + (PL.length > 1 ? 's' : ''), `<button class="btn" id="newPl">+ Playlist</button><button class="btn alt" id="newSmart">${ic('spark')} Intelligente</button><button class="btn alt" id="newFold">+ Dossier</button>`)
+      + ((fs.length || free.length) ? `<div class="grid">${fs.map(fcard).join('')}${free.map(pcard).join('')}</div>` : '<p class="t2">Aucune playlist. Crée-en une avec le bouton +.</p>');
+    $('#newPl').onclick = async () => { const n = await ask('Nom de la playlist'); if (n) { PL.push({ id: uid(), name: n, tracks: [], pinned: false, created: Date.now() }); savePL(); go('playlists', null, false); } };
+    $('#newSmart').onclick = () => smartEdit(null);
+    $('#newFold').onclick = async () => { const n = await ask('Nom du dossier'); if (n) { const e = ef(); if (!e.includes(n)) { e.push(n); store.set('emptyFolders', e); } go('folder', n); } };
+  };
+  VIEWS.folder = (m, name) => {
+    const ps = PL.filter(p => p.folder === name);
+    m.innerHTML = '<button class="back">‹ Retour</button>' + head(name, ps.length + ' playlist' + (ps.length > 1 ? 's' : ''), '<button class="btn alt" id="fRen">Renommer</button><button class="btn alt danger" id="fDel">Supprimer le dossier</button>')
+      + (ps.length ? `<div class="grid">${ps.map(pcard).join('')}</div>` : '<p class="t2">Dossier vide. Appuie longuement sur une playlist pour la déplacer ici.</p>');
+    $('#fRen').onclick = async () => { const n = await ask('Nouveau nom', name); if (!n) return; PL.forEach(p => { if (p.folder === name) p.folder = n; }); store.set('emptyFolders', ef().map(x => x === name ? n : x)); savePL(); go('folder', n, false); };
+    $('#fDel').onclick = async () => { if (!await ask(`Supprimer le dossier « ${name} » ? (les playlists restent)`, null, true)) return; PL.forEach(p => { if (p.folder === name) delete p.folder; }); store.set('emptyFolders', ef().filter(x => x !== name)); savePL(); hist = []; go('playlists', null, false); };
+  };
+  main.addEventListener('click', e => { const f = e.target.closest('[data-fold]'); if (f) { e.stopImmediatePropagation(); go('folder', f.dataset.fold); } }, true);
+  MMF.chooseFolder = pl => {
+    const mn = $('#menu'), fs = names();
+    mn.innerHTML = `<div class="mt">Déplacer « ${esc(pl.name)} »</div>${pl.folder ? '<button data-f="">Sortir du dossier</button>' : ''}${fs.map(f => `<button data-f="${esc(f)}">${esc(f)}${pl.folder === f ? ' ✓' : ''}</button>`).join('')}<button data-f="__new">+ Nouveau dossier…</button>`;
+    mn.hidden = false;
+    mn.onclick = async e => {
+      const b = e.target.closest('[data-f]'); if (!b) return; mn.hidden = true;
+      let f = b.dataset.f;
+      if (f === '__new') { f = await ask('Nom du dossier'); if (!f) return; }
+      if (f) pl.folder = f; else delete pl.folder;
+      savePL(); toast(f ? `Déplacée dans « ${f} »` : 'Sortie du dossier');
+      if (view.name === 'playlists' || view.name === 'folder') go(view.name, view.arg, false);
+    };
+  };
+});
+
+/* ---- 19. recherches récentes ---- */
+MMF.run('recherches', () => {
+  const H = () => store.get('shist', []);
+  const _s = VIEWS.search;
+  VIEWS.search = (m, q) => {
+    _s(m, q);
+    if ((q || '').trim()) return;
+    const p = m.querySelector('p.t2'); if (p) p.textContent = 'Tape un titre, un artiste, un album ou une playlist.';
+    const h = H(); if (!h.length) return;
+    m.insertAdjacentHTML('beforeend', `<h2>Recherches récentes<button class="seeall" id="shClr">Effacer</button></h2><div class="chips">${h.map(x => `<button class="chip" data-sh="${esc(x)}">${esc(x)}</button>`).join('')}</div>`);
+    $('#shClr').onclick = () => { store.set('shist', []); go('search', '', false); };
+  };
+  $('#main').addEventListener('click', e => {
+    const c = e.target.closest('[data-sh]'); if (!c) return;
+    e.stopImmediatePropagation(); const g = $('#gq'); g.value = c.dataset.sh; g.dispatchEvent(new Event('input')); g.focus();
+  }, true);
+  let tm = 0;
+  $('#gq').addEventListener('input', e => {
+    clearTimeout(tm); const v = e.target.value.trim(); if (v.length < 2) return;
+    tm = setTimeout(() => { const h = H().filter(x => x !== v); h.unshift(v); store.set('shist', h.slice(0, 12)); }, 1800);
+  });
+});

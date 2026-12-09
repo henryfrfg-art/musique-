@@ -38,6 +38,8 @@
   };
 
   window.__MM_PHONE = true;
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => { });
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch { }
   window.__TAURI__ = {
     core: { convertFileSrc: convert, invoke: cmd => cmd === 'prune_library' ? Promise.resolve(0) : Promise.reject(new Error('Disponible sur le PC')) },
     event: { listen: () => Promise.resolve(() => { }) }
@@ -85,7 +87,7 @@
       localStorage.setItem('cfg', JSON.stringify(cfg));
       localStorage.setItem('lastScan', String(Date.now()));
       localStorage.setItem('vol', '1');
-      try { await load('pc.js?v=202612081343'); await load('ui.js?v=202612081343'); } finally { uiOk(); }
+      try { await load('pc.js?v=202612090110'); await load('ui.js?v=202612090110'); try { await load('feat.js?v=202612090110'); } catch { } } finally { uiOk(); }
       await ready();
       hideSplash();
       if (c) refresh(c);

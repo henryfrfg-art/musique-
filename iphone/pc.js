@@ -1,5 +1,5 @@
 'use strict';
-if (window.__TAURI__) try { navigator.serviceWorker && navigator.serviceWorker.getRegistrations().then(rs => rs.forEach(r => r.unregister())); window.caches && caches.keys().then(ks => ks.forEach(k => caches.delete(k))); } catch { }
+
 const T = window.__TAURI__;
 const LIB = 'bibliotheque\\';
 const MUS = 'musique\\';
@@ -680,7 +680,7 @@ const cleanT = s => String(s || '').replace(/\s*[\(\[](feat|ft|with|avec)\.?\s[^
 const key2 = s => norm(s).replace(/[^a-z0-9]/g, '');
 
 async function loadLibrary() {
-  const data = await (await fetch(src(LIB + 'library.json'), { cache: 'no-store' })).json();
+  const data = await (await fetch(src(LIB + 'library.json'), { cache: 'no-store' })).json(); { const s = new Set(); data.tracks = data.tracks.filter(t => !s.has(t.id) && s.add(t.id)); }
   OV = { tracks: {} };
   try { const r = await fetch(src(LIB + 'overrides.json'), { cache: 'no-store' }); if (r.ok) OV = await r.json(); } catch { }
   OV.tracks = OV.tracks || {};
@@ -1979,7 +1979,7 @@ const cleanAlb = s => String(s || '')
   .replace(/\s+-\s+(deluxe|edition|édition|remaster(ed)?|ep|single)\b.*$/i, '').trim();
 
 async function loadLibrary() {
-  const data = await (await fetch(src(LIB + 'library.json'), { cache: 'no-store' })).json();
+  const data = await (await fetch(src(LIB + 'library.json'), { cache: 'no-store' })).json(); { const s = new Set(); data.tracks = data.tracks.filter(t => !s.has(t.id) && s.add(t.id)); }
   OV = { tracks: {} };
   try { const r = await fetch(src(LIB + 'overrides.json'), { cache: 'no-store' }); if (r.ok) OV = await r.json(); } catch { }
   OV.tracks = OV.tracks || {};
