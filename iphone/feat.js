@@ -301,25 +301,30 @@ MMF.run('telechargements', () => {
   const netUrl = id => `${API}/a/${id}?k=${encodeURIComponent(MMF.key())}`;
   async function dlOne(t) {
     if (OFF.has(t.id)) return;
-    const r = await fetch(netUrl(t.id)); if (!r.ok) throw new Error('cloud ' + r.status);
+    const r = await fetch(netUrl(t.id)); if (!r.ok) { MMF.fails = (MMF.fails || 0) + 1; throw new Error('cloud ' + r.status); } MMF.fails = 0;
     await (await cache()).put(keyOf(t.id), r); OFF.add(t.id);
   }
   async function dlList(list) {
     const todo = list.filter(t => !OFF.has(t.id)); if (!todo.length) return toast('Déjà sur ton téléphone');
-    let est = null; try { est = await navigator.storage.estimate(); } catch { }
+    MMF.fails = 0;
+{ const day = new Date().toISOString().slice(0, 10), du = store.get('dlDay', null), used = du && du.d === day ? du.n : 0, room = Math.max(0, 250 - used);
+if (!room) return toast('Limite du jour atteinte (cloud gratuit) : reprends demain après 01 h');
+if (todo.length > room) { todo.length = room; toast(`${room} sons aujourd’hui (limite du cloud gratuit), la suite demain`); }
+store.set('dlDay', { d: day, n: used + todo.length }); }
+let est = null; try { est = await navigator.storage.estimate(); } catch { }
     const need = todo.reduce((s, t) => s + (t.duration || 200) * 16000, 0);
     if (est && est.quota && est.usage + need > est.quota * 0.9) return toast('Pas assez de place sur le téléphone');
     if (!$('#dlbar')) document.body.insertAdjacentHTML('beforeend', '<div id="dlbar"><span></span><div class="pg"><i></i></div></div>');
     const bar = $('#dlbar'), total = todo.length; bar.hidden = false; let done = 0, fail = 0;
     const work = async () => {
-      while (todo.length) {
+      while (todo.length && (MMF.fails || 0) < 5) {
         const t = todo.shift();
         try { await dlOne(t); } catch { fail++; }
         done++; bar.querySelector('span').textContent = `Téléchargement ${done}/${total}`; bar.querySelector('i').style.width = (done / total * 100) + '%';
       }
     };
     await Promise.all([work(), work()]);
-    bar.hidden = true; toast(fail ? `${total - fail} téléchargés, ${fail} en échec` : 'Téléchargé sur ton téléphone ✓');
+    bar.hidden = true; if ((MMF.fails || 0) >= 5) return toast('Le cloud ne répond plus (plafond gratuit atteint ?) : réessaie après 01 h'); toast(fail ? `${total - fail} téléchargés, ${fail} en échec` : 'Téléchargé sur ton téléphone ✓');
   }
   async function dlRemove(list) { const c = await cache(); for (const t of list) { await c.delete(keyOf(t.id)); OFF.delete(t.id); } toast('Retiré du téléphone'); }
   MMF.dlList = dlList; MMF.dlRemove = dlRemove; MMF.dlAdd = (m, l) => addBtn(m, l);
@@ -557,7 +562,7 @@ const html = lrow('Télécharger toute la bibliothèque', todo.length ? `${todo.
 if (row) row.insertAdjacentHTML('afterend', html); else { const pn = m.querySelector('.spanel'); if (pn) pn.insertAdjacentHTML('beforeend', html); }
 const b = $('#dlAll'); if (!b) return;
 b.onclick = async () => {
-if (!await ask(`Télécharger ${todo.length} sons (environ ${gb.toFixed(1)} Go) ? Reste sur l’appli, en Wi-Fi de préférence.`, null, true)) return;
+if (!await ask(`Télécharger ${todo.length} sons (environ ${gb.toFixed(1)} Go, 250 par jour max : cloud gratuit) ? Reste sur l’appli, en Wi-Fi de préférence.`, null, true)) return;
 let lock = null; try { lock = await navigator.wakeLock.request('screen'); } catch { }
 b.disabled = true; await MMF.dlList(todo.slice());
 try { lock && lock.release(); } catch { }
