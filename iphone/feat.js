@@ -565,3 +565,44 @@ go('settings', null, false);
 };
 };
 });
+/* ---- 21. pastille « téléchargé » devant le nom de l'artiste ---- */
+MMF.run('pastille', () => {
+if (!MMF.OFF) return;
+const SVG = '<svg class="dlmk" viewBox="0 0 16 16" aria-label="Téléchargé"><circle cx="8" cy="8" r="7.5"/><path d="M8 4v5.2M5.7 7.2L8 9.5l2.3-2.3M5.4 11.6h5.2"/></svg>';
+const main = $('#main'); if (!main) return;
+let q = 0, obs = null;
+const paint = () => {
+main.querySelectorAll('.row[data-id]').forEach(r => {
+const has = r.querySelector('.dlmk'), on = MMF.OFF.has(r.dataset.id);
+if (on && !has) { const l = r.querySelector('.t2') || r.querySelector('.t1'); if (l) l.insertAdjacentHTML('afterbegin', SVG); }
+else if (!on && has) has.remove();
+});
+};
+const run = () => { q = 0; obs.disconnect(); try { paint(); } catch { } obs.observe(main, { childList: true, subtree: true }); };
+const sched = () => { if (!q) q = requestAnimationFrame(run); };
+obs = new MutationObserver(sched);
+obs.observe(main, { childList: true, subtree: true });
+['add', 'delete', 'clear'].forEach(k => { const f = Set.prototype[k]; MMF.OFF[k] = function (...a) { const r = f.apply(this, a); sched(); return r; }; });
+sched();
+});
+/* ---- 22. bulle des onglets bien placée + pages qui ne sautent plus ---- */
+MMF.run('pilule', () => {
+const place = () => {
+const b = $('#tabs button.on'), p = $('#tabPill');
+if (b && p && b.offsetWidth) { p.style.width = b.offsetWidth + 'px'; p.style.transform = `translateX(${b.offsetLeft}px)`; }
+};
+MMF.after.push(place);
+addEventListener('resize', place); addEventListener('orientationchange', place);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
+setTimeout(place, 300); setTimeout(place, 1200);
+});
+MMF.run('stable', () => {
+const g = go;
+go = (name, arg, push) => {
+const m = $('#main');
+if (m) m.classList.toggle('nr', !!MMF.goBack || (view.name === name && view.arg == arg));
+return g(name, arg, push);
+};
+const b0 = back;
+back = function () { MMF.goBack = true; try { return b0.apply(this, arguments); } finally { MMF.goBack = false; } };
+});

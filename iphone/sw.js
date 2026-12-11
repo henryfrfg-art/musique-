@@ -1,4 +1,4 @@
-const SHELL = 'mm-shell-v2', OFF = 'mm-offline';
+const SHELL = 'mm-shell-v3', OFF = 'mm-offline';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== SHELL && k !== OFF) await caches.delete(k);
@@ -27,7 +27,7 @@ async function asset(r, u) {
 }
 async function audio(r, u) {
   const c = await caches.open(OFF), hit = await c.match(u.origin + u.pathname);
-  if (!hit) return fetch(r);
+  if (!hit) { try { const h = new Headers(), rg = r.headers.get('range'); if (rg) h.set('Range', rg); return await fetch(r.url, { headers: h, mode: 'cors', credentials: 'omit' }); } catch (err) { return fetch(r); } }
   const blob = await hit.blob(), type = hit.headers.get('content-type') || 'audio/mp4', range = r.headers.get('range');
   if (!range) return new Response(blob, { status: 200, headers: { 'Content-Type': type, 'Content-Length': String(blob.size), 'Accept-Ranges': 'bytes' } });
   const m = /bytes=(\d*)-(\d*)/.exec(range) || [], s = m[1] ? +m[1] : 0, en = Math.min(m[2] ? +m[2] : blob.size - 1, blob.size - 1);

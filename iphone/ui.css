@@ -367,3 +367,11 @@ body:has(#focus:not([hidden])) #tb,body:has(#lyrics:not([hidden])) #tb{display:n
 #tabs{-webkit-backdrop-filter:blur(20px) saturate(1.6)!important;backdrop-filter:blur(20px) saturate(1.6)!important}
 #player{-webkit-backdrop-filter:blur(20px) saturate(1.5)!important;backdrop-filter:blur(20px) saturate(1.5)!important}
 body::before{-webkit-backdrop-filter:blur(14px)!important;backdrop-filter:blur(14px)!important}
+/* ===== pastille téléchargé ===== */
+.dlmk{width:13px;height:13px;margin-right:5px;vertical-align:-2px;flex:none}
+.dlmk circle{fill:var(--accent)}
+.dlmk path{fill:none!important;stroke:var(--accent-t,#000);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+/* ===== bulle des onglets centrée + pas de saut au retour ===== */
+#tabs button{justify-content:center!important}
+#tabPill{top:4px!important;bottom:4px!important}
+#main.nr>*{animation:none!important}
