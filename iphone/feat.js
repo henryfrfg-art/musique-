@@ -606,3 +606,72 @@ return g(name, arg, push);
 const b0 = back;
 back = function () { MMF.goBack = true; try { return b0.apply(this, arguments); } finally { MMF.goBack = false; } };
 });
+/* ---- 23. écran immobile : le document ne doit jamais bouger ---- */
+MMF.run('immobile', () => {
+const fix = () => { if (window.scrollY || window.scrollX) window.scrollTo(0, 0); const d = document.scrollingElement; if (d && d.scrollTop) d.scrollTop = 0; };
+addEventListener('scroll', fix, { passive: true });
+document.addEventListener('touchend', () => setTimeout(fix, 0), { passive: true });
+});
+/* ---- 24. vrai aléatoire intelligent : tour complet mémorisé + espacement ---- */
+MMF.run('aleatoire', () => {
+const KEY = 'bag';
+let bag = new Set(store.get(KEY, []));
+let t0 = 0;
+const saveBag = () => { clearTimeout(t0); t0 = setTimeout(() => { try { store.set(KEY, [...bag]); } catch { } }, 2000); };
+const eligible = () => L.tracks.filter(t => !t.trashed && !(CFG.shuffleNoInterludes && t.interlude));
+const prune = () => { let ch = false; for (const id of bag) if (!L.byId.has(id)) { bag.delete(id); ch = true; } if (ch) saveBag(); };
+const mark = id => {
+if (!id || bag.has(id)) return;
+bag.add(id);
+const el = eligible();
+if (bag.size >= el.length && el.every(t => bag.has(t.id))) bag.clear();
+saveBag();
+};
+audio.addEventListener('loadstart', () => { const t = P.queue[P.i]; if (t) mark(t.id); });
+
+const key = t => norm(t.artist);
+const order = items => {
+const skipsOn = CFG.skipLearn && typeof skips !== 'undefined' && typeof plays !== 'undefined';
+const keyed = items.map(t => [skipsOn ? Math.pow(Math.random(), 1 + Math.max(0, (skips[t.id] || 0) - (plays[t.id] || 0) * 0.5)) : Math.random(), t]);
+keyed.sort((x, y) => y[0] - x[0]);
+return keyed.map(z => z[1]);
+};
+const spread = items => {
+const pool = order(items), out = [];
+if (pool.length < 3) return pool;
+const nArt = new Set(pool.map(key)).size, nAlb = new Set(pool.map(t => t.albumKey || t.id)).size;
+const gapA = Math.max(1, Math.min(10, Math.floor(nArt / 4)));
+const gapB = Math.max(0, Math.min(12, Math.floor(nAlb / 3)));
+const ra = [], rb = [];
+const okA = t => !ra.includes(key(t));
+const okB = t => !t.albumKey || !rb.includes(t.albumKey);
+while (pool.length) {
+let i = -1; const lim = Math.min(pool.length, 80);
+for (let k = 0; k < lim; k++) if (okA(pool[k]) && okB(pool[k])) { i = k; break; }
+if (i < 0) for (let k = 0; k < pool.length; k++) if (okA(pool[k])) { i = k; break; }
+if (i < 0) i = 0;
+const t = pool.splice(i, 1)[0];
+out.push(t); ra.push(key(t)); if (ra.length > gapA) ra.shift();
+if (t.albumKey) { rb.push(t.albumKey); if (rb.length > gapB) rb.shift(); }
+}
+return out;
+};
+smartShuffle = function (arr) {
+let a = arr.filter(t => !(CFG.shuffleNoInterludes && t.interlude));
+if (!a.length) a = arr.slice();
+prune();
+let fresh = a.filter(t => !bag.has(t.id));
+if (!fresh.length) { a.forEach(t => bag.delete(t.id)); saveBag(); fresh = a.slice(); }
+const seen = a.filter(t => bag.has(t.id));
+return [...spread(fresh), ...spread(seen)];
+};
+
+const _s4 = VIEWS.settings;
+VIEWS.settings = m => {
+_s4(m);
+const pn = m.querySelector('.spanel'); if (!pn) return;
+const total = eligible().length, done = [...bag].filter(id => L.byId.has(id)).length;
+pn.insertAdjacentHTML('beforeend', lrow('Aléatoire intelligent', `${done} son${done > 1 ? 's' : ''} déjà passé${done > 1 ? 's' : ''} sur ${total} dans ce tour`, '<button class="btn sm alt" id="bagReset">Nouveau tour</button>'));
+$('#bagReset').onclick = () => { bag.clear(); saveBag(); toast('Nouveau tour : tout peut ressortir'); go('settings', null, false); };
+};
+});

@@ -375,3 +375,8 @@ body::before{-webkit-backdrop-filter:blur(14px)!important;backdrop-filter:blur(1
 #tabs button{justify-content:center!important}
 #tabPill{top:4px!important;bottom:4px!important}
 #main.nr>*{animation:none!important}
+/* ===== écran immobile ===== */
+html{overflow:hidden!important;height:100%!important;overscroll-behavior:none!important}
+body{overflow:hidden!important;overscroll-behavior:none!important;touch-action:manipulation}
+#main{overscroll-behavior-y:contain!important}
+*{-webkit-tap-highlight-color:transparent}
