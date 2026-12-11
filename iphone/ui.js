@@ -69,7 +69,7 @@
   };
 
   /* Barre d'onglets */
-  const TABS = [['home', 'home', 'Accueil'], ['lib', 'note', 'Bibliothèque'], ['songs', 'list', 'Morceaux'], ['search', 'search', 'Recherche'], ['settings', 'gear', 'Réglages']];
+  const TABS = [['home', 'home', 'Accueil'], ['search', 'search', 'Recherche'], ['songs', 'list', 'Morceaux'], ['lib', 'note', 'Bibliothèque'], ['settings', 'gear', 'Réglages']];
   document.body.insertAdjacentHTML('beforeend', `<nav id="tabs">${TABS.map(([k, i, l]) => `<button data-t="${k}">${ic(i)}<span>${l}</span></button>`).join('')}</nav>`);
   const mark = () => {
     const n = view.name, t = ['home', 'history'].includes(n) ? 'home' : n === 'search' ? 'search' : n === 'songs' ? 'songs' : ['settings', 'themes'].includes(n) ? 'settings' : 'lib';
@@ -181,7 +181,7 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 ;(() => { /* V6 */
   const au = $('#audio');
   const old = $('#tabs'); if (old) old.remove();
-  const TB = [['home', 'home', 'Accueil'], ['lib', 'note', 'Bibliothèque'], ['songs', 'list', 'Morceaux'], ['search', 'search', 'Recherche'], ['settings', 'gear', 'Réglages']];
+  const TB = [['home', 'home', 'Accueil'], ['search', 'search', 'Recherche'], ['songs', 'list', 'Morceaux'], ['lib', 'note', 'Bibliothèque'], ['settings', 'gear', 'Réglages']];
   document.body.insertAdjacentHTML('beforeend', `<nav id="tabs"><i id="tabPill"></i>${TB.map(([k, i, l]) => `<button data-t="${k}">${ic(i)}<span>${l}</span></button>`).join('')}</nav>`);
   const ROOT = TB.map(x => x[0]);
   const tabOf = n => ['home', 'history'].includes(n) ? 'home' : n === 'search' ? 'search' : n === 'songs' ? 'songs' : ['settings', 'themes', 'eq', 'repair', 'cloud', 'collection'].includes(n) ? 'settings' : 'lib';

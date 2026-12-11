@@ -322,7 +322,8 @@ MMF.run('telechargements', () => {
     bar.hidden = true; toast(fail ? `${total - fail} téléchargés, ${fail} en échec` : 'Téléchargé sur ton téléphone ✓');
   }
   async function dlRemove(list) { const c = await cache(); for (const t of list) { await c.delete(keyOf(t.id)); OFF.delete(t.id); } toast('Retiré du téléphone'); }
-  const addBtn = (m, list) => {
+  MMF.dlList = dlList; MMF.dlRemove = dlRemove; MMF.dlAdd = (m, l) => addBtn(m, l);
+const addBtn = (m, list) => {
     const tl = m.querySelector('.hero .tools, .head .tools'); if (!tl || !list.length) return;
     tl.insertAdjacentHTML('beforeend', '<button class="btn alt" id="dlBtn2"></button>');
     const b = $('#dlBtn2'), all = () => list.every(t => OFF.has(t.id)), paint = () => { b.textContent = all() ? '✓ Sur le téléphone' : '⬇ Télécharger'; };
@@ -490,4 +491,77 @@ MMF.run('recherches', () => {
     clearTimeout(tm); const v = e.target.value.trim(); if (v.length < 2) return;
     tm = setTimeout(() => { const h = H().filter(x => x !== v); h.unshift(v); store.set('shist', h.slice(0, 12)); }, 1800);
   });
+});
+/* ---- 20. reprise exacte de la position + téléchargements artiste / bibliothèque ---- */
+MMF.run('position', () => {
+const save = () => {
+try {
+if (!P.queue[P.i] || !audio.getAttribute('src') || audio.readyState < 1) return;
+const c = audio.currentTime, d = audio.duration;
+if (!(c > 1) || !isFinite(d) || c > d - 1) return;
+store.set('lastPos', c);
+} catch { }
+};
+let tick = 0;
+audio.addEventListener('timeupdate', () => { if (Date.now() - tick > 2000) { tick = Date.now(); save(); } });
+['pause', 'seeked'].forEach(e => audio.addEventListener(e, save));
+document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+window.addEventListener('pagehide', save);
+
+let want = null, tries = 0, to = 0;
+const arm = () => {
+const l = store.get('last', null), p = +store.get('lastPos', 0) || 0;
+want = (l && p > 1) ? p : null; tries = 0;
+};
+const apply = () => {
+if (want == null) return;
+const d = audio.duration; if (!isFinite(d) || d < 2) return;
+const p = Math.min(want, d - 1);
+if (Math.abs(audio.currentTime - p) < 1.5) { want = null; return; }
+if (++tries > 6) { want = null; return; }
+try { audio.currentTime = p; } catch { }
+};
+audio.addEventListener('loadstart', arm);
+audio.addEventListener('play', () => { clearTimeout(to); if (want != null) to = setTimeout(() => { want = null; }, 12000); });
+['loadedmetadata', 'canplay', 'playing'].forEach(e => audio.addEventListener(e, apply));
+if (audio.getAttribute('src')) arm();
+
+const paintResume = () => {
+const r = $('#resume'); if (!r) return;
+const t = P.queue[P.i]; if (!t) return;
+let d = audio.duration; if (!isFinite(d) || d <= 0) { d = +t.duration || 0; if (d > 10000) d /= 1000; }
+const c = audio.currentTime > 1 ? audio.currentTime : (+store.get('lastPos', 0) || 0);
+const p = d ? Math.max(0, Math.min(100, c / d * 100)) : 0;
+const i = r.querySelector('i'); if (i) i.style.setProperty('--p', p + '%');
+const b = r.querySelector('.rp'); if (b) b.innerHTML = ic(audio.paused ? 'play' : 'pause');
+};
+const _h2 = VIEWS.home;
+VIEWS.home = (m, a) => { _h2(m, a); paintResume(); };
+let rt = 0;
+audio.addEventListener('timeupdate', () => { if (Date.now() - rt > 1000) { rt = Date.now(); paintResume(); } });
+['loadedmetadata', 'play', 'pause', 'seeked'].forEach(e => audio.addEventListener(e, paintResume));
+});
+
+MMF.run('telechargements2', () => {
+if (!MMF.dlList) return;
+const _a = VIEWS.artist;
+VIEWS.artist = (m, key) => { _a(m, key); const x = L.artistMap.get(key); if (x && MMF.dlAdd) MMF.dlAdd(m, x.tracks); };
+const _s3 = VIEWS.settings;
+VIEWS.settings = m => {
+_s3(m);
+const clr = $('#dlClear'); if (!clr) return;
+const row = clr.closest('.setrow');
+const todo = L.tracks.filter(t => !MMF.OFF.has(t.id));
+const gb = todo.reduce((s, t) => s + (t.duration || 200) * 16000, 0) / 1073741824;
+const html = lrow('Télécharger toute la bibliothèque', todo.length ? `${todo.length} son${todo.length > 1 ? 's' : ''} à télécharger · environ ${gb.toFixed(1)} Go` : 'Tout est déjà sur ton téléphone', todo.length ? '<button class="btn sm alt" id="dlAll">Télécharger</button>' : '');
+if (row) row.insertAdjacentHTML('afterend', html); else { const pn = m.querySelector('.spanel'); if (pn) pn.insertAdjacentHTML('beforeend', html); }
+const b = $('#dlAll'); if (!b) return;
+b.onclick = async () => {
+if (!await ask(`Télécharger ${todo.length} sons (environ ${gb.toFixed(1)} Go) ? Reste sur l’appli, en Wi-Fi de préférence.`, null, true)) return;
+let lock = null; try { lock = await navigator.wakeLock.request('screen'); } catch { }
+b.disabled = true; await MMF.dlList(todo.slice());
+try { lock && lock.release(); } catch { }
+go('settings', null, false);
+};
+};
 });

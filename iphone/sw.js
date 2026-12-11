@@ -1,4 +1,4 @@
-const SHELL = 'mm-shell-v1', OFF = 'mm-offline';
+const SHELL = 'mm-shell-v2', OFF = 'mm-offline';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== SHELL && k !== OFF) await caches.delete(k);
