@@ -680,3 +680,41 @@ pn.insertAdjacentHTML('beforeend', lrow('Aléatoire intelligent', `${done} son${
 $('#bagReset').onclick = () => { bag.clear(); saveBag(); toast('Nouveau tour : tout peut ressortir'); go('settings', null, false); };
 };
 });
+/* ---- 25. écran calme (pas de saut au redessin) + choix de l'icône ---- */
+MMF.run('calme', () => {
+const m = $('#main'); if (!m) return;
+let lastTop = 0, inGo = false;
+m.addEventListener('scroll', () => { lastTop = m.scrollTop; }, { passive: true });
+const g = go;
+go = (name, arg, push) => {
+const same = !!view && view.name === name && view.arg == arg && m.childElementCount > 0;
+const st = m.scrollTop;
+clearTimeout(m._at);
+m.classList.toggle('anim', !same && !MMF.goBack);
+if (!same) m._at = setTimeout(() => m.classList.remove('anim'), 900);
+inGo = true;
+try { return g(name, arg, push); }
+finally {
+inGo = false;
+if (same) { m.scrollTop = st; requestAnimationFrame(() => { m.scrollTop = st; }); } else lastTop = 0;
+}
+};
+new MutationObserver(() => { if (!inGo && lastTop > 40 && m.scrollTop < lastTop - 40) m.scrollTop = lastTop; }).observe(m, { childList: true });
+});
+MMF.run('icone', () => {
+const NAMES = ['Océan', 'Aurore', 'Braise', 'Forêt', 'Nuit', 'Mono'];
+const folder = () => new URL('.', location.href).href;
+const _s5 = VIEWS.settings;
+VIEWS.settings = m => {
+_s5(m);
+const pn = m.querySelector('.spanel'); if (!pn) return;
+pn.insertAdjacentHTML('beforeend', `<h2>Icône de l’appli</h2><div class="icoGrid">${NAMES.map((n, i) => `<button class="icoBtn" data-ico="${i + 1}"><img src="icons/ico-${i + 1}.png" alt=""><span>${n}</span></button>`).join('')}</div>`);
+pn.querySelectorAll('.icoBtn').forEach(b => {
+b.onclick = async () => {
+const n = +b.dataset.ico, url = folder() + 'icone-' + n + '.html';
+if (!await ask(`Icône « ${NAMES[n - 1]} » : iOS ne change l’icône qu’à l’ajout sur l’écran d’accueil. Je copie le lien. Ouvre-le dans Safari, puis Partager > Sur l’écran d’accueil, et supprime l’ancienne icône.`, null, true)) return;
+try { await navigator.clipboard.writeText(url); toast('Lien copié : colle-le dans Safari'); } catch { toast(url); }
+};
+});
+};
+});

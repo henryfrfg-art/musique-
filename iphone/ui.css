@@ -380,3 +380,17 @@ html{overflow:hidden!important;height:100%!important;overscroll-behavior:none!im
 body{overflow:hidden!important;overscroll-behavior:none!important;touch-action:manipulation}
 #main{overscroll-behavior-y:contain!important}
 *{-webkit-tap-highlight-color:transparent}
+/* ===== lecteur plein écran propre + écran calme + icônes ===== */
+body:has(#lyrics:not([hidden]):not(.closing)) #main,
+body:has(#lyrics:not([hidden]):not(.closing)) #tabs,
+body:has(#lyrics:not([hidden]):not(.closing)) #player,
+body:has(#focus:not([hidden]):not(.closing)) #main,
+body:has(#focus:not([hidden]):not(.closing)) #tabs,
+body:has(#focus:not([hidden]):not(.closing)) #player{visibility:hidden;transition:visibility 0s linear .5s}
+#lyrics:not([hidden]),#focus:not([hidden]){visibility:visible!important}
+body:has(#lyrics:not([hidden])),body:has(#focus:not([hidden])){background:#000!important}
+#main:not(.anim)>*{animation:none!important}
+#main:not(.anim) .list>.row,#main:not(.anim) .srow>.card{animation:none!important}
+.icoGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:8px 0 18px}
+.icoBtn{display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--text);font-size:12px;background:none;border:0}
+.icoBtn img{width:72px;height:72px;border-radius:16px;box-shadow:0 4px 14px #0006}
