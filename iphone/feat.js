@@ -661,14 +661,36 @@ if (t.albumKey) { rb.push(t.albumKey); if (rb.length > gapB) rb.shift(); }
 }
 return out;
 };
+/* tour par artiste : chaque artiste passe une fois avant qu'un artiste ne repasse */
+const mainArtist = t => norm((t.artists && t.artists[0]) || t.artist || '');
+const build = (items, universe) => {
+if (!items.length) return [];
+const tot = new Map(), got = new Map(), by = new Map();
+for (const t of universe) { const k = mainArtist(t); tot.set(k, (tot.get(k) || 0) + 1); if (bag.has(t.id)) got.set(k, (got.get(k) || 0) + 1); }
+for (const t of items) { const k = mainArtist(t); if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
+const pl = typeof plays !== 'undefined' ? plays : {}, sk = typeof skips !== 'undefined' ? skips : {};
+const w = t => (pl[t.id] || 0) + (CFG.skipLearn ? Math.max(0, (sk[t.id] || 0) - (pl[t.id] || 0) * 0.5) : 0) + Math.random() * 0.9;
+const lists = [...by.entries()].map(([k, ts]) => ({ k, ts: ts.map(t => [w(t), t]).sort((x, y) => x[0] - y[0]).map(z => z[1]), r: (got.get(k) || 0) / (tot.get(k) || 1), s: 0 }));
+const out = []; let last = null;
+while (lists.length) {
+for (const l of lists) l.s = l.r + Math.random() * 0.35;
+lists.sort((x, y) => x.s - y.s);
+if (lists.length > 1 && lists[0].k === last) { const z = lists[0]; lists[0] = lists[1]; lists[1] = z; }
+for (const l of lists) out.push(l.ts.shift());
+last = lists[lists.length - 1].k;
+for (let i = lists.length - 1; i >= 0; i--) if (!lists[i].ts.length) lists.splice(i, 1);
+}
+return out;
+};
 smartShuffle = function (arr) {
 let a = arr.filter(t => !(CFG.shuffleNoInterludes && t.interlude));
 if (!a.length) a = arr.slice();
+if (a.length <= 150) return build(a, a);
 prune();
 let fresh = a.filter(t => !bag.has(t.id));
 if (!fresh.length) { a.forEach(t => bag.delete(t.id)); saveBag(); fresh = a.slice(); }
 const seen = a.filter(t => bag.has(t.id));
-return [...spread(fresh), ...spread(seen)];
+return [...build(fresh, a), ...build(seen, a)];
 };
 
 const _s4 = VIEWS.settings;
@@ -761,4 +783,16 @@ const pn = m.querySelector('.spanel'); if (!pn) return;
 pn.insertAdjacentHTML('beforeend', lrow('Diagnostic d’affichage', 'Mesures à l’écran, pour me les envoyer en capture', '<button class="btn sm alt" id="diagBtn">Afficher / masquer</button>'));
 $('#diagBtn').onclick = toggle;
 };
+});
+/* ---- 27. index A-Z repéré pour être masqué sous le lecteur ---- */
+MMF.run('azidx', () => {
+const tag = () => {
+for (const e of document.querySelectorAll('body > *')) {
+if (e.classList.contains('azIdx')) continue;
+const t = (e.textContent || '').replace(/\s+/g, '');
+if (t.length < 40 && /^#?ABCDEFGHIJKLMNOPQRSTUVWXYZ/.test(t)) e.classList.add('azIdx');
+}
+};
+new MutationObserver(tag).observe(document.body, { childList: true });
+tag(); setInterval(tag, 2000);
 });
