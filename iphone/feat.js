@@ -825,6 +825,7 @@ return [
 `reprise : lastPos ${Math.round(+store.get('lastPos', 0) || 0)} s | last ${l ? l.id : '-'} (${l && l.list ? l.list.length : 0}) | file ${t ? t.id : '-'}`,
 `lecteur : ${Math.round(audio.currentTime)} s sur ${isFinite(audio.duration) ? Math.round(audio.duration) : '?'} | état ${audio.readyState} | src ${audio.getAttribute('src') ? 'oui' : 'non'} | pause ${audio.paused}`,
 `stockage : ${kb()} Ko | écriture ${writable()}`
+, ...(MMF.extra ? MMF.extra() : [])
 ].join('\n');
 };
 let box = null, iv = 0;
@@ -842,5 +843,86 @@ _s7(m);
 const pn = m.querySelector('.spanel'); if (!pn) return;
 pn.insertAdjacentHTML('beforeend', lrow('Journal technique', 'Redessins, reprise, stockage : à envoyer en capture', '<button class="btn sm alt" id="jrnBtn">Afficher / masquer</button>'));
 $('#jrnBtn').onclick = toggle;
+};
+});
+/* ---- 29. carte « Reprendre » à jour, reprise PC fiable, appuis sans saut ---- */
+MMF.run('carte', () => {
+const dur = t => { let d = +t.duration || 0; if (d > 10000) d /= 1000; return d; };
+const paint = () => {
+const t = P.queue[P.i]; if (!t) return;
+const r = $('#resume');
+if (r) {
+const im = r.querySelector('img'); if (im && t.coverUrl && im.getAttribute('src') !== t.coverUrl) im.src = t.coverUrl;
+const b = r.querySelector('b'); if (b && b.textContent !== t.title) b.textContent = t.title;
+const s = r.querySelector('.rm > span'), a = (t.artists || []).join(', '); if (s && s.textContent !== a) s.textContent = a;
+}
+const bar = $('#mpg i');
+if (bar && audio.readyState < 1) { const d = dur(t), c = +store.get('lastPos', 0) || 0; if (d) bar.style.transform = `scaleX(${Math.max(0, Math.min(1, c / d))})`; }
+};
+try { const sn = showNow; showNow = function () { const x = sn.apply(this, arguments); try { paint(); } catch { } return x; }; } catch { }
+const hh = VIEWS.home; VIEWS.home = (m, a) => { hh(m, a); paint(); };
+audio.addEventListener('loadstart', () => setTimeout(paint, 0));
+paint();
+});
+MMF.run('cuepos', () => {
+const hms = () => new Date().toTimeString().slice(0, 8);
+const evs = MMF.evs = [];
+const short = { loadstart: 'start', loadedmetadata: 'meta', canplay: 'canplay', playing: 'playing', seeked: 'seeked', pause: 'pause', play: 'play', error: 'ERREUR' };
+Object.keys(short).forEach(k => audio.addEventListener(k, () => { evs.unshift(`${short[k]} ${Math.round(audio.currentTime)}s`); if (evs.length > 6) evs.length = 6; }));
+try {
+const c0 = cue;
+cue = function (n) {
+const r = c0.apply(this, arguments);
+try {
+const pos = (n.pos || 0) + (n.playing && Date.now() - n.at < 40000 ? (Date.now() - n.at) / 1000 : 0);
+MMF.cuePend = { id: n.id, pos, tries: 0 };
+MMF.cueLog = `${hms()} pos ${Math.round(n.pos || 0)} s, lecture ${n.playing}, age ${Math.round((Date.now() - n.at) / 1000)} s -> ${Math.round(pos)} s`;
+} catch { }
+return r;
+};
+} catch { }
+try {
+const p0 = pullNow;
+pullNow = async function () {
+MMF.pullLog = hms() + ' en cours';
+try { const r = await p0.apply(this, arguments); MMF.pullLog = hms() + ' ok'; return r; }
+catch (e) { MMF.pullLog = hms() + ' ERREUR ' + String((e && e.message) || e).slice(0, 50); throw e; }
+};
+} catch { }
+const tryCue = () => {
+const p = MMF.cuePend; if (!p) return;
+const t = P.queue[P.i];
+if (!t || t.id !== p.id) { MMF.cuePend = null; return; }
+const d = audio.duration; if (!isFinite(d) || d < 2) return;
+const want = Math.min(p.pos, d - 1);
+if (want < 3 || Math.abs(audio.currentTime - want) < 2) { MMF.cuePend = null; return; }
+if (++p.tries > 8) { MMF.cuePend = null; return; }
+try { audio.currentTime = want; } catch { }
+};
+['loadedmetadata', 'canplay', 'playing', 'timeupdate'].forEach(e => audio.addEventListener(e, tryCue));
+});
+MMF.run('pose', () => {
+const m = $('#main'); if (!m) return;
+const X = { msc: 0, mlast: '', foc: '' };
+const hms = () => new Date().toTimeString().slice(0, 8);
+const key = () => (typeof view !== 'undefined' && view ? view.name + ':' + view.arg : '');
+let y0 = 0, vk = '', sx = 0, sy = 0, mv = false;
+m.addEventListener('scroll', () => { X.msc++; X.mlast = hms() + ' ' + Math.round(m.scrollTop); }, { passive: true });
+document.addEventListener('focusin', e => { const t = e.target; X.foc = hms() + ' ' + (t.tagName || '?') + (t.className ? '.' + String(t.className).slice(0, 14) : ''); }, true);
+m.addEventListener('touchstart', e => { const t = e.touches[0]; y0 = m.scrollTop; vk = key(); sx = t.clientX; sy = t.clientY; mv = false; }, { passive: true, capture: true });
+m.addEventListener('touchmove', e => { const t = e.touches[0]; if (Math.abs(t.clientY - sy) > 10 || Math.abs(t.clientX - sx) > 10) mv = true; }, { passive: true, capture: true });
+const back = () => { const d = Math.abs(m.scrollTop - y0); if (!mv && key() === vk && d > 0.5 && d < 80) m.scrollTop = y0; };
+const again = () => [0, 40, 120, 250, 450].forEach(ms => setTimeout(back, ms));
+m.addEventListener('click', again, true);
+m.addEventListener('change', e => { try { e.target.blur(); } catch { } again(); }, true);
+MMF.extra = () => {
+const p = MMF.cuePend;
+return [
+`sync : ${MMF.pullLog || '-'}`,
+`cue : ${MMF.cueLog || '-'}`,
+`saut : ${p ? 'en attente ' + Math.round(p.pos) + ' s (essais ' + p.tries + ')' : 'aucun'}`,
+`audio : ${(MMF.evs || []).join(' | ') || '-'}`,
+`main : scroll x${X.msc} dernier ${X.mlast || '-'} | focus ${X.foc || '-'}`
+];
 };
 });
