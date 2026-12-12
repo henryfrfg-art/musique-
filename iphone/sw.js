@@ -22,11 +22,10 @@ async function shell(r) {
 }
 /* paroles, photos d'artistes : gardées une fois pour toutes */
 async function asset(r, u) {
+  /* réglages, synchro et paroles : toujours frais (réseau d'abord) */
   const c = await caches.open(SHELL), key = u.origin + u.pathname;
-  const hit = await c.match(key); if (hit) return hit;
-  const res = await fetch(r);
-  if (res.ok && res.type === 'cors') c.put(key, res.clone());
-  return res;
+  try { const res = await fetch(r); if (res.ok && res.type === 'cors') c.put(key, res.clone()); return res; }
+  catch (err) { const hit = await c.match(key); if (hit) return hit; throw err; }
 }
 /* pochettes (balises img) : gardées une fois pour toutes */
 async function image(r, u) {

@@ -796,3 +796,51 @@ if (t.length < 40 && /^#?ABCDEFGHIJKLMNOPQRSTUVWXYZ/.test(t)) e.classList.add('a
 new MutationObserver(tag).observe(document.body, { childList: true });
 tag(); setInterval(tag, 2000);
 });
+/* ---- 28. journal technique : redessins, reprise, stockage ---- */
+MMF.run('journal', () => {
+const C = { go: 0, sc: 0, vv: 0, rz: 0, mut: 0 }, LOG = [];
+const hms = () => new Date().toTimeString().slice(0, 8);
+const who = () => {
+try {
+return (new Error().stack || '').split('\n').slice(2, 5).map(s => { const m = /^(?:(\S+?)@)?.*?([\w-]+\.js)(?:\?[^:]*)?:(\d+):\d+/.exec(s.trim()); return m ? `${m[1] || '?'}@${m[2]}:${m[3]}` : '?'; }).join(' < ');
+} catch { return ''; }
+};
+const g = go;
+go = (name, arg, push) => {
+C.go++;
+LOG.unshift(`${hms()} ${name}${arg ? ':' + String(arg).slice(0, 8) : ''} ${push === false ? 'sans-hist' : ''} <- ${who()}`);
+if (LOG.length > 7) LOG.length = 7;
+return g(name, arg, push);
+};
+addEventListener('scroll', () => { C.sc++; }, { passive: true });
+if (window.visualViewport) { visualViewport.addEventListener('scroll', () => { C.vv++; }); visualViewport.addEventListener('resize', () => { C.rz++; }); }
+const mm = $('#main'); if (mm) new MutationObserver(() => { C.mut++; }).observe(mm, { childList: true });
+const kb = () => { let n = 0; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); n += k.length + (localStorage.getItem(k) || '').length; } } catch { } return Math.round(n / 1024); };
+const writable = () => { try { localStorage.setItem('__t', 'x'.repeat(4000)); localStorage.removeItem('__t'); return 'oui'; } catch { return 'NON (plein)'; } };
+const text = () => {
+const l = store.get('last', null), t = P.queue[P.i];
+return [
+`redessins : go ${C.go} | scroll page ${C.sc} | vv-scroll ${C.vv} | vv-resize ${C.rz} | main remplacé ${C.mut}`,
+...LOG,
+`reprise : lastPos ${Math.round(+store.get('lastPos', 0) || 0)} s | last ${l ? l.id : '-'} (${l && l.list ? l.list.length : 0}) | file ${t ? t.id : '-'}`,
+`lecteur : ${Math.round(audio.currentTime)} s sur ${isFinite(audio.duration) ? Math.round(audio.duration) : '?'} | état ${audio.readyState} | src ${audio.getAttribute('src') ? 'oui' : 'non'} | pause ${audio.paused}`,
+`stockage : ${kb()} Ko | écriture ${writable()}`
+].join('\n');
+};
+let box = null, iv = 0;
+const toggle = () => {
+if (box) { clearInterval(iv); box.remove(); box = null; return; }
+box = document.createElement('pre');
+box.style.cssText = 'position:fixed;left:6px;right:6px;bottom:90px;z-index:99999;margin:0;padding:8px;font:10px/1.35 ui-monospace,Menlo,monospace;color:#ffd24a;background:rgba(0,0,0,.82);border-radius:8px;pointer-events:none;white-space:pre-wrap;word-break:break-all';
+document.body.appendChild(box);
+const upd = () => { try { box.textContent = text(); } catch (e) { box.textContent = String(e); } };
+upd(); iv = setInterval(upd, 500);
+};
+const _s7 = VIEWS.settings;
+VIEWS.settings = m => {
+_s7(m);
+const pn = m.querySelector('.spanel'); if (!pn) return;
+pn.insertAdjacentHTML('beforeend', lrow('Journal technique', 'Redessins, reprise, stockage : à envoyer en capture', '<button class="btn sm alt" id="jrnBtn">Afficher / masquer</button>'));
+$('#jrnBtn').onclick = toggle;
+};
+});
