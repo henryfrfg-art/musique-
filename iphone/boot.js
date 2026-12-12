@@ -87,7 +87,7 @@
       localStorage.setItem('cfg', JSON.stringify(cfg));
       localStorage.setItem('lastScan', String(Date.now()));
       localStorage.setItem('vol', '1');
-      try { await load('pc.js?v=202612120145'); await load('ui.js?v=202612120145'); try { await load('feat.js?v=202612120145'); } catch { } } finally { uiOk(); }
+      try { await load('pc.js?v=202612120350'); await load('ui.js?v=202612120350'); try { await load('feat.js?v=202612120350'); } catch { } } finally { uiOk(); }
       await ready();
       hideSplash();
       if (c) refresh(c);

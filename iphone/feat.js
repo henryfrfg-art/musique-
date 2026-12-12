@@ -718,3 +718,47 @@ try { await navigator.clipboard.writeText(url); toast('Lien copié : colle-le da
 });
 };
 });
+/* ---- 26. appuis sans tremblement + diagnostic d'affichage ---- */
+MMF.run('appui', () => {
+let sy = 0, sx = 0, armed = false;
+document.addEventListener('touchstart', e => { const t = e.touches[0]; if (!t) return; sy = t.clientY; sx = t.clientX; armed = false; }, { capture: true, passive: true });
+document.addEventListener('touchmove', e => {
+if (armed) return;
+const t = e.touches[0]; if (!t) return;
+if (Math.abs(t.clientY - sy) < 18 && Math.abs(t.clientX - sx) < 18) { e.stopImmediatePropagation(); return; }
+armed = true;
+}, { capture: true, passive: true });
+});
+MMF.run('diag', () => {
+let box = null, iv = 0;
+const probe = css => { const p = document.createElement('div'); p.style.cssText = css; document.body.appendChild(p); const r = p.getBoundingClientRect(), cs = getComputedStyle(p); const out = { h: Math.round(r.height), pb: parseFloat(cs.paddingBottom) || 0 }; p.remove(); return out; };
+const rect = s => { const e = $(s); if (!e) return s + ' : absent'; const r = e.getBoundingClientRect(), c = getComputedStyle(e); return `${s} : haut ${Math.round(r.top)} bas ${Math.round(r.bottom)} h ${Math.round(r.height)} ${c.position}${e.hidden ? ' (caché)' : ''}`; };
+const lines = () => {
+const v = window.visualViewport, d = document.documentElement;
+const fx = probe('position:fixed;left:0;top:0;bottom:0;width:1px;visibility:hidden');
+const sb = probe('position:fixed;left:0;bottom:0;width:1px;height:0;padding-bottom:env(safe-area-inset-bottom);visibility:hidden');
+return [
+`innerHeight ${innerHeight}  visualVP ${v ? Math.round(v.height) : '-'}  screen ${screen.height}`,
+`doc client ${d.clientHeight}  scroll ${d.scrollHeight}  scrollY ${Math.round(scrollY)}`,
+`fixe haut-bas : ${fx.h}  | marge sûre bas : ${sb.pb}`,
+`standalone ${navigator.standalone}`,
+rect('body'), rect('#main'), rect('#tabs'), rect('#player'), rect('#lyrics'), rect('#focus'),
+`main scrollTop ${$('#main') ? Math.round($('#main').scrollTop) : '-'}`
+].join('\n');
+};
+const toggle = () => {
+if (box) { clearInterval(iv); box.remove(); box = null; return; }
+box = document.createElement('pre');
+box.style.cssText = 'position:fixed;left:6px;right:6px;top:60px;z-index:99999;margin:0;padding:8px;font:11px/1.35 ui-monospace,Menlo,monospace;color:#7CFC00;background:rgba(0,0,0,.78);border-radius:8px;pointer-events:none;white-space:pre-wrap';
+document.body.appendChild(box);
+const upd = () => { try { box.textContent = lines(); } catch (e) { box.textContent = String(e); } };
+upd(); iv = setInterval(upd, 600);
+};
+const _s6 = VIEWS.settings;
+VIEWS.settings = m => {
+_s6(m);
+const pn = m.querySelector('.spanel'); if (!pn) return;
+pn.insertAdjacentHTML('beforeend', lrow('Diagnostic d’affichage', 'Mesures à l’écran, pour me les envoyer en capture', '<button class="btn sm alt" id="diagBtn">Afficher / masquer</button>'));
+$('#diagBtn').onclick = toggle;
+};
+});
