@@ -945,3 +945,84 @@ MMF.run('diaggo', () => {
     return g0.apply(this, arguments);
   };
 });
+/* ---- poubelle : supprimer depuis le telephone (menu 3 points + lecteur plein ecran) ---- */
+MMF.run('poubelle', () => {
+  const API = 'https://mamusique.henry-frfg.workers.dev';
+  const key = () => localStorage.getItem('mm-key') || '';
+  const sha = async s => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))).map(b => b.toString(16).padStart(2, '0')).join('');
+  const url = () => API + '/c/mmtrash?k=' + encodeURIComponent(key());
+  const PEND = 'mmTrashPend';
+  const pend = () => { try { return JSON.parse(localStorage.getItem(PEND) || '[]'); } catch (e) { return []; } };
+  const setPend = a => { try { localStorage.setItem(PEND, JSON.stringify(a)); } catch (e) { } };
+  let flushing = false;
+  const flush = async () => {
+    const mine = pend(); if (!mine.length) return true;
+    if (!key() || flushing) return false;
+    flushing = true;
+    try {
+      const r = await fetch(url() + '&t=' + Date.now(), { cache: 'no-store' });
+      let ids = [];
+      if (r.ok) { const o = await r.json(); ids = (o && o.ids) || []; } else if (r.status !== 404) throw new Error('cloud ' + r.status);
+      const body = JSON.stringify({ v: 1, ids: Array.from(new Set(ids.concat(mine))), at: Date.now() });
+      const w = await fetch(url(), { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Amz-Content-Sha256': await sha(body) }, body });
+      if (!w.ok) throw new Error('cloud ' + w.status);
+      setPend(pend().filter(id => mine.indexOf(id) < 0));
+      return true;
+    } catch (e) { return false; } finally { flushing = false; }
+  };
+  const trashTracks = async list => {
+    list = (list || []).filter(Boolean); if (!list.length) return;
+    const msg = list.length === 1
+      ? 'Supprimer \u00ab ' + list[0].title + ' \u00bb ? Il dispara\u00eet du t\u00e9l\u00e9phone tout de suite, puis le PC le supprime (corbeille Windows) et le retire du cloud.'
+      : 'Supprimer ces ' + list.length + ' sons ? Ils disparaissent du t\u00e9l\u00e9phone tout de suite, puis le PC les supprime (corbeille Windows) et les retire du cloud.';
+    if (!(await ask(msg, null, true))) return;
+    const ids = new Set(list.map(t => t.id));
+    try {
+      const cur = P.queue[P.i];
+      if (cur && ids.has(cur.id)) { if (P.queue.length > 1) next(false); else audio.pause(); }
+      const keep = P.queue[P.i];
+      P.queue = P.queue.filter(t => !ids.has(t.id));
+      if (P.base) P.base = P.base.filter(t => !ids.has(t.id));
+      if (keep && !ids.has(keep.id)) P.i = P.queue.indexOf(keep); else { P.i = -1; try { audio.pause(); } catch (e) { } }
+      try { drawQueue(); markPlaying(); } catch (e) { }
+    } catch (e) { }
+    try { await setFlags(list.map(t => [t.id, 'trashed', true])); } catch (e) { }
+    setPend(Array.from(new Set(pend().concat(list.map(t => t.id)))));
+    const ok = await flush();
+    toast(ok ? 'Supprim\u00e9 : le PC finira le m\u00e9nage \u00e0 sa prochaine synchro' : 'Supprim\u00e9 du t\u00e9l\u00e9phone, envoi au PC d\u00e8s que la connexion revient');
+    try { if (view && view.name && view.name !== 'search') { const m = $('#main'), sc = m.scrollTop; go(view.name, view.arg, false); m.scrollTop = sc; } } catch (e) { }
+  };
+  window.mmTrash = trashTracks;
+
+  /* ligne Supprimer dans le menu 3 points */
+  const _o = openMenu;
+  openMenu = function (t, x, y) {
+    _o(t, x, y);
+    const mn = $('#menu'); if (!t || !mn || mn.hidden) return;
+    mn.insertAdjacentHTML('beforeend', '<hr><button data-m4="trash" style="color:#ff6b6b">Supprimer</button>');
+    const prev = mn.onclick;
+    mn.onclick = async ev => {
+      const b = ev.target.closest('[data-m4]'); if (!b) return prev && prev(ev);
+      mn.hidden = true; await trashTracks([t]);
+    };
+    try { const r = mn.getBoundingClientRect(); mn.style.top = Math.max(8, Math.min(parseFloat(mn.style.top) || 8, innerHeight - r.height - 8)) + 'px'; } catch (e) { }
+  };
+
+  /* bouton poubelle dans le lecteur plein ecran, a cote du mode concentration */
+  const ICO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
+  const addBtn = () => {
+    if ($('#mTrash')) return true;
+    const f = $('#mFocus'); if (!f) return false;
+    const b = f.cloneNode(false);
+    b.id = 'mTrash'; b.innerHTML = ICO; b.title = 'Supprimer ce morceau'; b.classList.remove('on'); b.style.color = '#ff6b6b';
+    b.onclick = e => { e.stopPropagation(); const t = P.queue[P.i]; if (t) trashTracks([t]); };
+    f.insertAdjacentHTML('afterend', '');
+    f.parentNode.insertBefore(b, f.nextSibling);
+    return true;
+  };
+  if (!addBtn()) { const ob = new MutationObserver(() => { if (addBtn()) ob.disconnect(); }); ob.observe(document.body, { childList: true, subtree: true }); }
+
+  /* renvoie ce qui n'a pas pu partir (hors ligne) */
+  setTimeout(flush, 4000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
+});
