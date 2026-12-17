@@ -1026,3 +1026,13 @@ MMF.run('poubelle', () => {
   setTimeout(flush, 4000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
 });
+/* ---- poubelle-pos : poubelle en haut a gauche du lecteur ---- */
+MMF.run('poubelle-pos', () => {
+  const fix = () => {
+    const b = $('#mTrash'); if (!b) return false;
+    b.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);left:14px;width:42px;height:42px;display:flex;align-items:center;justify-content:center;padding:0;margin:0;border:0;border-radius:50%;background:rgba(255,255,255,.12);color:#ff6b6b;z-index:5;';
+    const s = b.querySelector('svg'); if (s) s.style.cssText = 'width:22px;height:22px;fill:currentColor;display:block';
+    return true;
+  };
+  if (!fix()) { setTimeout(fix, 500); setTimeout(fix, 1500); setTimeout(fix, 3000); }
+});
