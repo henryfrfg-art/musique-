@@ -926,3 +926,22 @@ return [
 ];
 };
 });
+/* ---- diaggo : montre qui relance l'affichage tout seul ---- */
+MMF.run('diaggo', () => {
+  const g0 = go; let lastUser = 0;
+  const mark = () => { lastUser = Date.now(); };
+  document.addEventListener('touchstart', mark, true); document.addEventListener('click', mark, true); document.addEventListener('keydown', mark, true);
+  const who = () => {
+    try {
+      return String(new Error().stack).split('\n').slice(1, 9).map(s => {
+        s = s.trim().replace(/^at /, '');
+        const m = s.match(/([A-Za-z0-9_.]+\.js):(\d+)/), n = (s.split('@')[0].split(' (')[0] || '?').replace(/^.*\//, '');
+        return (n.indexOf('http') === 0 || n.indexOf('file') === 0 ? '?' : n) + (m ? '(' + m[1] + ':' + m[2] + ')' : '');
+      }).filter(x => !/^(who|go|global\.go)\(/.test(x)).slice(0, 4).join(' < ');
+    } catch (e) { return '?'; }
+  };
+  go = function (name, arg, push) {
+    try { if (push === false && typeof view !== 'undefined' && view && name === view.name && arg === view.arg && Date.now() - lastUser > 700) toast('AUTO ' + name + ' : ' + who()); } catch (e) { }
+    return g0.apply(this, arguments);
+  };
+});

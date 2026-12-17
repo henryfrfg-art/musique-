@@ -1,4 +1,4 @@
-const SHELL = 'mm-shell-v4', OFF = 'mm-offline', PLAY = 'mm-play', PLAY_MAX = 100;
+const SHELL = 'mm-shell-v5', OFF = 'mm-offline', PLAY = 'mm-play', PLAY_MAX = 100;
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== SHELL && k !== OFF && k !== PLAY) await caches.delete(k);
@@ -10,6 +10,7 @@ self.addEventListener('fetch', e => {
   const u = new URL(r.url);
   if (u.hostname.endsWith('workers.dev')) {
     if (/^\/a\/[a-z0-9]+$/.test(u.pathname)) e.respondWith(audio(r, u));
+    else if (/^\/c\/mm[a-z0-9]*$/.test(u.pathname)) e.respondWith(fresh(r));
     else if (/^\/c\/[a-z0-9]+$/.test(u.pathname)) e.respondWith(r.destination === 'image' ? image(r, u) : asset(r, u));
     return;
   }
@@ -76,4 +77,9 @@ async function part(r, hit) {
   if (!range) return new Response(blob, { status: 200, headers: { 'Content-Type': type, 'Content-Length': String(blob.size), 'Accept-Ranges': 'bytes' } });
   const m = /bytes=(\d*)-(\d*)/.exec(range) || [], s = m[1] ? +m[1] : 0, en = Math.min(m[2] ? +m[2] : blob.size - 1, blob.size - 1);
   return new Response(blob.slice(s, en + 1), { status: 206, headers: { 'Content-Type': type, 'Content-Range': `bytes ${s}-${en}/${blob.size}`, 'Content-Length': String(en - s + 1), 'Accept-Ranges': 'bytes' } });
+}
+/* documents de synchro (/c/mm...) : jamais depuis un cache, toujours le cloud */
+async function fresh(r) {
+  try { return await fetch(new Request(r, { cache: 'no-store' })); }
+  catch (err) { return fetch(r); }
 }

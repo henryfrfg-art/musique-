@@ -1,3 +1,4 @@
+var __IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 'use strict';
 
 const T = window.__TAURI__;
@@ -325,8 +326,8 @@ function restore() {
   P.queue = q; P.i = Math.max(0, q.indexOf(t));
   P.base = (store.get('lastBase', []) || []).map(id => L.byId.get(id)).filter(Boolean);
   if (!P.base.length) P.base = q.slice();
-  audio.src = src(MUS + t.file); showNow(t); loadLyrics(t);
   const pos = store.get('lastPos', 0);
+  audio.src = src(MUS + t.file) + (pos > 3 ? '#t=' + Math.floor(pos) : ''); showNow(t); loadLyrics(t);
   audio.addEventListener('loadedmetadata', () => { audio.currentTime = pos; }, { once: true });
 }
 (async () => {
@@ -537,6 +538,7 @@ function makeIR(ctx, sec = 2.8, decay = 3) {
   return b;
 }
 function ensureGraph() {
+  if (__IOS) return false;
   if (FX.ctx) return true;
   try {
     const ctx = FX.ctx = new AudioContext();
@@ -573,6 +575,7 @@ function applyFX() {
 /* Fondu enchaine + lecture sans blanc */
 const upcoming = () => P.queue[P.i + 1] || (P.repeat === 'all' ? P.base[0] : null);
 function fadeDur() {
+  if (__IOS) return 0;
   const cur = P.queue[P.i], nx = upcoming();
   if (!nx || P.repeat === 'one') return 0;
   const sameAlb = cur && nx.albumKey && nx.albumKey === cur.albumKey;
@@ -1367,6 +1370,7 @@ function next(auto) {
   if (P.repeat === 'all' || !auto) { P.queue = (P.shuffle && !P.albumMode) ? smartShuffle(P.base) : P.base.slice(); P.added = 0; P.i = -1; playAt(0); }
 }
 function fadeDur() {
+  if (__IOS) return 0;
   if (SLEEP.eot) return 0;
   const cur = P.queue[P.i], nx = upcoming();
   if (!nx || P.repeat === 'one') return 0;
@@ -3657,7 +3661,7 @@ setTimeout(() => pruneNow(true), 4000);
     lastCued = n.at; lsSet('lastCued', lastCued);
     const pos = (n.pos || 0) + (n.playing && Date.now() - n.at < 40000 ? (Date.now() - n.at) / 1000 : 0);
     P.queue = q; P.base = q.slice(); P.i = Math.max(0, q.indexOf(t)); P.added = 0; P.albumMode = false; P.counted = false;
-    audio.src = src(MUS + t.file);
+    audio.src = src(MUS + t.file) + (pos > 3 ? '#t=' + Math.floor(pos) : '');
     audio.addEventListener('loadedmetadata', () => { audio.currentTime = Math.min(pos, Math.max(0, (audio.duration || 1e9) - 1)); }, { once: true });
     showNow(t); loadLyrics(t); markPlaying(); drawQueue();
     store.set('last', { id: t.id, list: q.map(x => x.id) }); store.set('lastPos', pos);
