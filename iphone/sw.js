@@ -1,4 +1,4 @@
-const SHELL = 'mm-shell-v5', OFF = 'mm-offline', PLAY = 'mm-play', PLAY_MAX = 100;
+const SHELL = 'mm-shell-v6', OFF = 'mm-offline', PLAY = 'mm-play', PLAY_MAX = 100;
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== SHELL && k !== OFF && k !== PLAY) await caches.delete(k);

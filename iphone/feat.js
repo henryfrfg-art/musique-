@@ -1026,16 +1026,7 @@ MMF.run('poubelle', () => {
   setTimeout(flush, 4000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flush(); });
 });
-/* ---- poubelle-pos : poubelle en haut a gauche du lecteur ---- */
-MMF.run('poubelle-pos', () => {
-  const fix = () => {
-    const b = $('#mTrash'); if (!b) return false;
-    b.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);left:14px;width:42px;height:42px;display:flex;align-items:center;justify-content:center;padding:0;margin:0;border:0;border-radius:50%;background:rgba(255,255,255,.12);color:#ff6b6b;z-index:5;';
-    const s = b.querySelector('svg'); if (s) s.style.cssText = 'width:22px;height:22px;fill:currentColor;display:block';
-    return true;
-  };
-  if (!fix()) { setTimeout(fix, 500); setTimeout(fix, 1500); setTimeout(fix, 3000); }
-});
+
 /* ---- logson : journal de lecture pour comprendre la perte de son ecran verrouille ---- */
 MMF.run('logson', () => {
   const K = 'mmLog', MAX = 200;
@@ -1069,5 +1060,34 @@ MMF.run('logson', () => {
     pn.insertAdjacentHTML('beforeend', '<h2>Diagnostic</h2><div style="display:flex;gap:8px;padding:6px 0"><button class="btn sm alt" id="logShow">Journal de lecture</button><button class="btn sm alt" id="logClr">Effacer</button></div>');
     $('#logShow').onclick = show;
     $('#logClr').onclick = () => { buf = []; try { localStorage.removeItem(K); } catch (e) { } toast('Journal effac\u00e9'); };
+  };
+});
+/* ---- poubelle-pos2 : poubelle dans l'ecran En cours, en haut a gauche ---- */
+MMF.run('poubelle-pos2', () => {
+  const place = () => {
+    const b = $('#mTrash'), ly = $('#lyrics'); if (!b || !ly) return false;
+    const c = $('#lyrClose');
+    if (b.parentNode !== ly) ly.insertBefore(b, c ? c.nextSibling : ly.firstChild);
+    let top = 'calc(var(--st, 0px) + 8px)';
+    try { const ct = getComputedStyle(c).top; if (/px$/.test(ct) && ct !== '0px') top = ct; } catch (e) { }
+    b.style.cssText = 'position:absolute;top:' + top + ';left:14px;width:42px;height:42px;display:flex;align-items:center;justify-content:center;padding:0;margin:0;border:0;border-radius:50%;background:rgba(255,255,255,.12);color:#ff6b6b;z-index:3;';
+    const s = b.querySelector('svg'); if (s) s.style.cssText = 'width:22px;height:22px;fill:currentColor;display:block';
+    return true;
+  };
+  place();
+  let busy = false;
+  new MutationObserver(() => { if (busy) return; const b = $('#mTrash'), ly = $('#lyrics'); if (b && ly && b.parentNode !== ly) { busy = true; place(); busy = false; } }).observe(document.body, { childList: true, subtree: true });
+});
+/* ---- home-likes : tuile Titres likes sur l'accueil ---- */
+MMF.run('home-likes', () => {
+  const _h = VIEWS.home;
+  VIEWS.home = (m, a) => {
+    _h(m, a);
+    try {
+      const q = m.querySelector('.quick');
+      if (!q || q.querySelector('#homeLikes') || typeof likes === 'undefined' || !likes.size) return;
+      q.insertAdjacentHTML('afterbegin', '<button class="qt" id="homeLikes"><div class="qimg likes">' + ic('heart') + '</div><span>Titres lik\u00e9s</span></button>');
+      $('#homeLikes').onclick = () => go('likes');
+    } catch (e) { }
   };
 });

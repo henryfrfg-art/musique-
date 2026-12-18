@@ -408,3 +408,6 @@ body:has(#lyrics:not([hidden])) > div:has(> i),body:has(#focus:not([hidden])) > 
 
 /* sans-saut : pas d'animation d'apparition du contenu a chaque changement d'ecran (garde les glissements avant/arriere) */
 #main#main>*,#main#main .list>*,#main#main .srow>*,#main#main .grid>*,#main#main section>*{animation:none!important}
+
+/* sans-navt : la barre de titre ne recouvre plus le lecteur */
+body:has(#lyrics:not([hidden])) #navt,body:has(#queue:not([hidden])) #navt,body:has(#focus:not([hidden])) #navt{opacity:0!important;visibility:hidden!important;pointer-events:none!important}
