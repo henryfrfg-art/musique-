@@ -1036,3 +1036,38 @@ MMF.run('poubelle-pos', () => {
   };
   if (!fix()) { setTimeout(fix, 500); setTimeout(fix, 1500); setTimeout(fix, 3000); }
 });
+/* ---- logson : journal de lecture pour comprendre la perte de son ecran verrouille ---- */
+MMF.run('logson', () => {
+  const K = 'mmLog', MAX = 200;
+  const rd = () => { try { return JSON.parse(localStorage.getItem(K) || '[]'); } catch (e) { return []; } };
+  let buf = rd();
+  const hh = t => { const d = new Date(t); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':'); };
+  const push = (e, x) => {
+    try {
+      const q = P.queue && P.queue[P.i]; let ctx = '-';
+      try { if (typeof FX !== 'undefined' && FX.ctx) ctx = FX.ctx.state; } catch (_) { }
+      buf.push([Date.now(), e, audio.paused ? 1 : 0, audio.readyState, audio.networkState, Math.round(audio.currentTime || 0), audio.error ? audio.error.code : 0, ctx, document.visibilityState === 'hidden' ? 'H' : 'V', q ? String(q.id).slice(0, 4) : '-', x || '']);
+      if (buf.length > MAX) buf = buf.slice(-MAX);
+      localStorage.setItem(K, JSON.stringify(buf));
+    } catch (e) { }
+  };
+  ['play', 'playing', 'pause', 'ended', 'error', 'stalled', 'waiting', 'emptied', 'suspend', 'abort', 'loadstart', 'canplay'].forEach(ev => audio.addEventListener(ev, () => push(ev)));
+  document.addEventListener('visibilitychange', () => push('vis'));
+  setInterval(() => { if (!audio.paused) push('hb'); }, 10000);
+  push('start');
+  const fmt = r => hh(r[0]) + ' ' + r[1] + ' p' + r[2] + ' r' + r[3] + ' n' + r[4] + ' t' + r[5] + (r[6] ? ' ERR' + r[6] : '') + ' ' + r[7] + ' ' + r[8] + ' #' + r[9];
+  const show = () => {
+    let o = document.getElementById('logBox'); if (o) o.remove();
+    o = document.createElement('pre'); o.id = 'logBox';
+    o.style.cssText = 'position:fixed;inset:0;z-index:99999;margin:0;padding:calc(env(safe-area-inset-top,0px) + 10px) 8px 10px;background:#000;color:#9f9;font:10px/1.35 ui-monospace,Menlo,monospace;white-space:pre-wrap;overflow:auto';
+    o.textContent = 'Touche pour fermer\n' + buf.slice(-45).map(fmt).join('\n');
+    o.onclick = () => o.remove(); document.body.appendChild(o);
+  };
+  const _s = VIEWS.settings;
+  VIEWS.settings = m => {
+    _s(m); const pn = m.querySelector('.spanel'); if (!pn) return;
+    pn.insertAdjacentHTML('beforeend', '<h2>Diagnostic</h2><div style="display:flex;gap:8px;padding:6px 0"><button class="btn sm alt" id="logShow">Journal de lecture</button><button class="btn sm alt" id="logClr">Effacer</button></div>');
+    $('#logShow').onclick = show;
+    $('#logClr').onclick = () => { buf = []; try { localStorage.removeItem(K); } catch (e) { } toast('Journal effac\u00e9'); };
+  };
+});
