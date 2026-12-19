@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Ma Musique"><meta name="format-detection" content="telephone=no"><link rel="apple-touch-icon" href="icons/ico-6.png"><link rel="manifest" href="manifest.webmanifest">
+<title>Ma Musique</title>
+<link rel="stylesheet" href="pc.css?v=202612090110"><link rel="stylesheet" href="ui.css?v=202612090110">
+</head>
+<body data-theme="nuit">
+<div id="app">
+  <nav id="side">
+    <div class="brand">Ma Musique</div>
+    <button class="nav on" data-view="songs">Morceaux</button>
+    <button class="nav" data-view="albums">Albums</button>
+    <button class="nav" data-view="artists">Artistes</button>
+    <button class="nav" data-view="mixes">Mix</button>
+    <button class="nav" data-view="stats">Stats</button>
+    <button class="nav" data-view="likes">Titres likés</button>
+    <button class="nav" data-view="playlists">Playlists</button>
+    <button class="nav" data-view="settings">Réglages</button>
+  <div id="pinned"></div>
+  </nav>
+  <main id="main"></main>
+</div>
+<div id="lyrics" hidden><button id="lyrClose" class="icon"></button><div id="lyrBody"></div></div>
+<aside id="queue" hidden><div class="qh"><h2>File d'attente</h2><button id="qClose" class="icon"></button></div><div id="qBody"></div></aside>
+<div id="menu" hidden></div>
+<div id="modal" hidden></div>
+<footer id="player">
+  <div class="np"><img id="npCover" alt=""><div><div id="npTitle" class="t1">Rien en lecture</div><div id="npArtist" class="t2"></div></div></div>
+  <div class="ctrl">
+    <div class="btns">
+      <button id="bShuf" class="icon" title="Aléatoire"></button>
+      <button id="bPrev" class="icon" title="Précédent"></button>
+      <button id="bPlay" class="icon big" title="Lecture"></button>
+      <button id="bNext" class="icon" title="Suivant"></button>
+      <button id="bRep" class="icon" title="Répéter"></button>
+    </div>
+    <div class="bar"><span id="tCur">0:00</span><input id="seek" type="range" min="0" max="1000" value="0"><span id="tDur">0:00</span></div>
+  </div>
+  <div class="right"><button id="bLike" class="icon" title="J'aime"></button><button id="bLyr" class="icon" title="Paroles"></button><button id="bQueue" class="icon" title="File d'attente"></button><input id="vol" type="range" min="0" max="1" step="0.01" value="1"></div>
+</footer>
+<audio id="audio" preload="auto"></audio>
+<script src="boot.js?v=202612090110"></script>
+</body>
+</html>
