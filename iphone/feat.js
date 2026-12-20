@@ -1035,7 +1035,7 @@ MMF.run('logson', () => {
   const hh = t => { const d = new Date(t); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':'); };
   const push = (e, x) => {
     try {
-      const q = P.queue && P.queue[P.i]; let ctx = '-';
+      const q = P.queue && P.queue[P.i]; let ctx = (window.__pre || '-');
       try { if (typeof FX !== 'undefined' && FX.ctx) ctx = FX.ctx.state; } catch (_) { }
       buf.push([Date.now(), e, audio.paused ? 1 : 0, audio.readyState, audio.networkState, Math.round(audio.currentTime || 0), audio.error ? audio.error.code : 0, ctx, document.visibilityState === 'hidden' ? 'H' : 'V', q ? String(q.id).slice(0, 4) : '-', x || '']);
       if (buf.length > MAX) buf = buf.slice(-MAX);
@@ -1090,4 +1090,52 @@ MMF.run('home-likes', () => {
       $('#homeLikes').onclick = () => go('likes');
     } catch (e) { }
   };
+});
+
+/* ---- prefetch : precharge le titre suivant pour que l'enchainement marche ecran verrouille (iPhone) ---- */
+MMF.run('prefetch', () => {
+  if (typeof __IOS === 'undefined' || !__IOS) return;
+  const d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+  if (!d || !d.set || !d.get) return;
+  const S = { orig: '', pre: null, used: null, active: false };
+  const mk = tr => {
+    const c = [];
+    try { c.push(src(MUS + tr.file)); } catch (e) { c.push(''); }
+    try { c.push(typeof file === 'function' ? file('a', tr.id) : ''); } catch (e) { c.push(''); }
+    return c;
+  };
+  Object.defineProperty(audio, 'src', {
+    configurable: true,
+    get() { return S.orig || d.get.call(audio); },
+    set(v) {
+      const s = String(v), old = S.used;
+      S.orig = s; S.active = false;
+      const p = S.pre;
+      if (p && p.blob && p.url === s) { d.set.call(audio, p.blob); S.pre = null; S.used = p; S.active = true; window.__pre = 'use'; }
+      else { d.set.call(audio, v); S.used = null; }
+      if (old && old.blob) { try { URL.revokeObjectURL(old.blob); } catch (e) { } }
+    }
+  });
+  audio.addEventListener('error', () => {
+    if (S.active) { S.active = false; window.__pre = 'fb'; try { d.set.call(audio, S.orig); audio.play().catch(() => { }); } catch (e) { } }
+  });
+  const prefetch = async () => {
+    try {
+      const t = P.queue && P.queue[P.i]; if (!t || !S.orig) return;
+      const fi = mk(t).indexOf(S.orig); if (fi < 0) { window.__pre = 'pre0'; return; }
+      const nt = P.queue[P.i + 1]; if (!nt || P.repeat === 'one') { window.__pre = 'pre-'; return; }
+      const u = mk(nt)[fi]; if (!u) return;
+      if (S.pre && S.pre.url === u) return;
+      if (S.pre && S.pre.blob) URL.revokeObjectURL(S.pre.blob);
+      const mine = S.pre = { url: u, blob: null };
+      window.__pre = 'dl';
+      const r = await fetch(u); if (!r.ok) { window.__pre = 'e' + r.status; return; }
+      const buf = await r.arrayBuffer();
+      if (S.pre !== mine || buf.byteLength > 80000000) return;
+      const ct = r.headers.get('content-type') || '';
+      mine.blob = URL.createObjectURL(new Blob([buf], { type: /^audio\//.test(ct) ? ct : 'audio/mpeg' }));
+      window.__pre = 'ok';
+    } catch (e) { window.__pre = 'err'; }
+  };
+  audio.addEventListener('playing', () => { setTimeout(prefetch, 800); });
 });
