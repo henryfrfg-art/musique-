@@ -970,12 +970,12 @@ MMF.run('poubelle', () => {
       return true;
     } catch (e) { return false; } finally { flushing = false; }
   };
-  const trashTracks = async list => {
+  const trashTracks = async (list, noAsk) => {
     list = (list || []).filter(Boolean); if (!list.length) return;
     const msg = list.length === 1
       ? 'Supprimer \u00ab ' + list[0].title + ' \u00bb ? Il dispara\u00eet du t\u00e9l\u00e9phone tout de suite, puis le PC le supprime (corbeille Windows) et le retire du cloud.'
       : 'Supprimer ces ' + list.length + ' sons ? Ils disparaissent du t\u00e9l\u00e9phone tout de suite, puis le PC les supprime (corbeille Windows) et les retire du cloud.';
-    if (!(await ask(msg, null, true))) return;
+    if (!noAsk && !(await ask(msg, null, true))) return;
     const ids = new Set(list.map(t => t.id));
     try {
       const cur = P.queue[P.i];
