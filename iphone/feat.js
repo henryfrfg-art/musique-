@@ -993,6 +993,26 @@ MMF.run('poubelle', () => {
     try { if (view && view.name && view.name !== 'search') { const m = $('#main'), sc = m.scrollTop; go(view.name, view.arg, false); m.scrollTop = sc; } } catch (e) { }
   };
   window.mmTrash = trashTracks;
+  /* mmDelArt : suppression par artiste / album / selection sur telephone */
+  try { if (!window.__TAURI__) deleteTracks = (l, n) => trashTracks(l, n); } catch (e) { }
+  try {
+    const _bA = VIEWS.artist;
+    VIEWS.artist = (m, key) => {
+      _bA(m, key);
+      try {
+        const x = L.artistMap.get(key), tl = m.querySelector('.hero .tools');
+        if (!x || !tl || m.querySelector('#delArt')) return;
+        tl.insertAdjacentHTML('beforeend', '<button class="btn alt danger" id="delArt">Supprimer l\u2019artiste</button>');
+        m.querySelector('#delArt').onclick = async () => {
+          const list = (x.tracks || []).filter(t => t && !t.trashed);
+          if (!list.length) return toast('Aucun morceau \u00e0 supprimer');
+          if (!await ask('Supprimer l\u2019artiste \u00ab ' + x.name + ' \u00bb et ses ' + list.length + ' son' + (list.length > 1 ? 's' : '') + ' ? Ils disparaissent du t\u00e9l\u00e9phone tout de suite, puis le PC les supprime (corbeille Windows) et les retire du cloud.', null, true)) return;
+          await trashTracks(list, true);
+          go('artists', null, false);
+        };
+      } catch (e) { }
+    };
+  } catch (e) { }
 
   /* ligne Supprimer dans le menu 3 points */
   const _o = openMenu;
