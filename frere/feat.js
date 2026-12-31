@@ -970,12 +970,12 @@ MMF.run('poubelle', () => {
       return true;
     } catch (e) { return false; } finally { flushing = false; }
   };
-  const trashTracks = async list => {
+  const trashTracks = async (list, noAsk) => {
     list = (list || []).filter(Boolean); if (!list.length) return;
     const msg = list.length === 1
       ? 'Supprimer \u00ab ' + list[0].title + ' \u00bb ? Il dispara\u00eet du t\u00e9l\u00e9phone tout de suite, puis le PC le supprime (corbeille Windows) et le retire du cloud.'
       : 'Supprimer ces ' + list.length + ' sons ? Ils disparaissent du t\u00e9l\u00e9phone tout de suite, puis le PC les supprime (corbeille Windows) et les retire du cloud.';
-    if (!(await ask(msg, null, true))) return;
+    if (!noAsk && !(await ask(msg, null, true))) return;
     const ids = new Set(list.map(t => t.id));
     try {
       const cur = P.queue[P.i];
@@ -989,10 +989,30 @@ MMF.run('poubelle', () => {
     try { await setFlags(list.map(t => [t.id, 'trashed', true])); } catch (e) { }
     setPend(Array.from(new Set(pend().concat(list.map(t => t.id)))));
     const ok = await flush();
-    toast(ok ? 'Supprim\u00e9 : le PC finira le m\u00e9nage \u00e0 sa prochaine synchro' : 'Supprim\u00e9 du t\u00e9l\u00e9phone, envoi au PC d\u00e8s que la connexion revient');
+    void ok;
     try { if (view && view.name && view.name !== 'search') { const m = $('#main'), sc = m.scrollTop; go(view.name, view.arg, false); m.scrollTop = sc; } } catch (e) { }
   };
   window.mmTrash = trashTracks;
+  /* mmDelArt : suppression par artiste / album / selection sur telephone */
+  try { if (!window.__TAURI__) deleteTracks = (l, n) => trashTracks(l, n); } catch (e) { }
+  try {
+    const _bA = VIEWS.artist;
+    VIEWS.artist = (m, key) => {
+      _bA(m, key);
+      try {
+        const x = L.artistMap.get(key), tl = m.querySelector('.hero .tools');
+        if (!x || !tl || m.querySelector('#delArt')) return;
+        tl.insertAdjacentHTML('beforeend', '<button class="btn alt danger" id="delArt">Supprimer l\u2019artiste</button>');
+        m.querySelector('#delArt').onclick = async () => {
+          const list = (x.tracks || []).filter(t => t && !t.trashed);
+          if (!list.length) return toast('Aucun morceau \u00e0 supprimer');
+          if (!await ask('Supprimer l\u2019artiste \u00ab ' + x.name + ' \u00bb et ses ' + list.length + ' son' + (list.length > 1 ? 's' : '') + ' ? Ils disparaissent du t\u00e9l\u00e9phone tout de suite, puis le PC les supprime (corbeille Windows) et les retire du cloud.', null, true)) return;
+          await trashTracks(list, true);
+          go('artists', null, false);
+        };
+      } catch (e) { }
+    };
+  } catch (e) { }
 
   /* ligne Supprimer dans le menu 3 points */
   const _o = openMenu;
@@ -1035,7 +1055,7 @@ MMF.run('logson', () => {
   const hh = t => { const d = new Date(t); return [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, '0')).join(':'); };
   const push = (e, x) => {
     try {
-      const q = P.queue && P.queue[P.i]; let ctx = '-';
+      const q = P.queue && P.queue[P.i]; let ctx = (window.__pre || '-');
       try { if (typeof FX !== 'undefined' && FX.ctx) ctx = FX.ctx.state; } catch (_) { }
       buf.push([Date.now(), e, audio.paused ? 1 : 0, audio.readyState, audio.networkState, Math.round(audio.currentTime || 0), audio.error ? audio.error.code : 0, ctx, document.visibilityState === 'hidden' ? 'H' : 'V', q ? String(q.id).slice(0, 4) : '-', x || '']);
       if (buf.length > MAX) buf = buf.slice(-MAX);
@@ -1090,6 +1110,54 @@ MMF.run('home-likes', () => {
       $('#homeLikes').onclick = () => go('likes');
     } catch (e) { }
   };
+});
+
+/* ---- prefetch : precharge le titre suivant pour que l'enchainement marche ecran verrouille (iPhone) ---- */
+MMF.run('prefetch', () => {
+  if (typeof __IOS === 'undefined' || !__IOS) return;
+  const d = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+  if (!d || !d.set || !d.get) return;
+  const S = { orig: '', pre: null, used: null, active: false };
+  const mk = tr => {
+    const c = [];
+    try { c.push(src(MUS + tr.file)); } catch (e) { c.push(''); }
+    try { c.push(typeof file === 'function' ? file('a', tr.id) : ''); } catch (e) { c.push(''); }
+    return c;
+  };
+  Object.defineProperty(audio, 'src', {
+    configurable: true,
+    get() { return S.orig || d.get.call(audio); },
+    set(v) {
+      const s = String(v), old = S.used;
+      S.orig = s; S.active = false;
+      const p = S.pre;
+      if (p && p.blob && p.url === s) { d.set.call(audio, p.blob); S.pre = null; S.used = p; S.active = true; window.__pre = 'use'; }
+      else { d.set.call(audio, v); S.used = null; }
+      if (old && old.blob) { try { URL.revokeObjectURL(old.blob); } catch (e) { } }
+    }
+  });
+  audio.addEventListener('error', () => {
+    if (S.active) { S.active = false; window.__pre = 'fb'; try { d.set.call(audio, S.orig); audio.play().catch(() => { }); } catch (e) { } }
+  });
+  const prefetch = async () => {
+    try {
+      const t = P.queue && P.queue[P.i]; if (!t || !S.orig) return;
+      const fi = mk(t).indexOf(S.orig); if (fi < 0) { window.__pre = 'pre0'; return; }
+      const nt = P.queue[P.i + 1]; if (!nt || P.repeat === 'one') { window.__pre = 'pre-'; return; }
+      const u = mk(nt)[fi]; if (!u) return;
+      if (S.pre && S.pre.url === u) return;
+      if (S.pre && S.pre.blob) URL.revokeObjectURL(S.pre.blob);
+      const mine = S.pre = { url: u, blob: null };
+      window.__pre = 'dl';
+      const r = await fetch(u); if (!r.ok) { window.__pre = 'e' + r.status; return; }
+      const buf = await r.arrayBuffer();
+      if (S.pre !== mine || buf.byteLength > 80000000) return;
+      const ct = r.headers.get('content-type') || '';
+      mine.blob = URL.createObjectURL(new Blob([buf], { type: /^audio\//.test(ct) ? ct : 'audio/mpeg' }));
+      window.__pre = 'ok';
+    } catch (e) { window.__pre = 'err'; }
+  };
+  audio.addEventListener('playing', () => { setTimeout(prefetch, 800); });
 });
 
 /* ---- goran : profil et cloud (version Android) ---- */
