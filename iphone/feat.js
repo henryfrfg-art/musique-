@@ -989,7 +989,7 @@ MMF.run('poubelle', () => {
     try { await setFlags(list.map(t => [t.id, 'trashed', true])); } catch (e) { }
     setPend(Array.from(new Set(pend().concat(list.map(t => t.id)))));
     const ok = await flush();
-    toast(ok ? 'Supprim\u00e9 : le PC finira le m\u00e9nage \u00e0 sa prochaine synchro' : 'Supprim\u00e9 du t\u00e9l\u00e9phone, envoi au PC d\u00e8s que la connexion revient');
+    void ok;
     try { if (view && view.name && view.name !== 'search') { const m = $('#main'), sc = m.scrollTop; go(view.name, view.arg, false); m.scrollTop = sc; } } catch (e) { }
   };
   window.mmTrash = trashTracks;
